@@ -1,0 +1,82 @@
+﻿student_id,given_name,surname,section,room,seat
+90004435,Aylin,Akarsu,1,EE03,4E
+90000073,Güneş,Akarsu,2,EE05,2C
+90002279,Doruk Asya,Akçay,1,EE04,3C
+90002597,Nil,Akçay,1,EE05,1D
+90004974,Kerem Ada,Altıntaş,2,EE05,3D
+90007599,Nil,Altıntaş,1,EE03,3A
+90002579,Öykü,Altıntaş,1,EE03,4D
+90009206,Toprak,Altıntaş,1,EE03,3B
+90004261,Çağla,Atılgan,2,EE03,5F
+90007705,Defne Baran,Atılgan,2,EE05,4C
+90002587,Ömer Su,Atılgan,2,EE05,1C
+90005271,Toprak,Atılgan,2,EE05,2E
+90000484,Güneş Çınar,Bağcı,2,EE03,1F
+90007349,Yaprak,Bağcı,1,EE04,4F
+90003616,Doruk,Başaran,2,EE03,2A
+90005351,Tuğçe,Başaran,1,EE03,1D
+90007806,Toprak Ilgaz,Bozkır,1,EE04,2B
+90000920,Burak Ceren,Budak,2,EE05,5E
+90000631,Ceren,Budak,2,EE03,1E
+90008899,Efe,Budak,2,EE04,2D
+90004928,Sena,Budak,1,EE04,4C
+90003684,Aylin,Cömert,1,EE03,2C
+90004347,Doruk,Cömert,2,EE03,2E
+90003915,Alper,Çınarlı,1,EE03,2B
+90002498,Duru,Denizci,2,EE05,2D
+90009867,İdil,Denizci,1,EE04,5E
+90002623,Lara Cem,Denizci,1,EE03,4C
+90002884,Alper Ekin,Dinçer,2,EE05,2F
+90007092,Rüya Umut,Dinçer,2,EE05,3E
+90009010,Öykü Toprak,Duman,2,EE05,1E
+90005464,Beste İpek,Ekinci,2,EE04,4B
+90002264,Çınar,Erdem,2,EE05,4A
+90005966,Doruk,Erdem,1,EE04,1D
+90002480,Zeynep,Esen,1,EE05,2B
+90002619,Ekin,Fidan,2,EE05,4D
+90003811,Burak,Işıklı,1,EE04,3E
+90003865,Eylül,Işıklı,1,EE04,2C
+90001596,İlker,İnan,1,EE04,2E
+90006077,Lara,İnan,1,EE04,1A
+90000361,Berk,Karaca,2,EE03,4A
+90002635,Gökçe Kaan,Karaca,1,EE05,5C
+90004281,Öykü Efe,Karaca,2,EE04,5B
+90003201,Zeynep Doruk,Karaca,1,EE05,3F
+90004696,Rüya Çınar,Kavak,2,EE03,2F
+90000886,Selin Tan,Kavak,2,EE04,4A
+90000900,Arda,Kıraç,2,EE03,3E
+90003235,Mert,Kıraç,2,EE04,3B
+90001638,Nil,Köprülü,1,EE05,3C
+90003555,Aylin,Mercan,1,EE04,3D
+90007319,Ece Baran,Nalbant,2,EE05,4E
+90007962,Berk Cem,Oduncu,1,EE03,1C
+90001032,Nehir Emir,Oduncu,2,EE05,3A
+90000604,Şevval,Oduncu,1,EE03,4B
+90006356,Yağız,Oduncu,1,EE04,2A
+90006736,Koray,Ormancı,2,EE05,4B
+90008172,Zeynep,Ölmez,2,EE04,3F
+90004999,Cem,Özgür,1,EE04,1E
+90007905,Yaprak Ekin,Özgür,2,EE04,1F
+90003721,Cem,Pınar,1,EE05,1F
+90004048,Çağla,Sancak,2,EE05,4F
+90006510,Kaan Koray,Sancak,2,EE03,5C
+90006941,Selin,Sancak,2,EE05,1A
+90001092,Su,Sancak,1,EE05,1B
+90001178,Ülkü Oya,Sancak,2,EE03,1B
+90004842,Alper,Sezgin,2,EE04,1C
+90005032,Onur,Sezgin,1,EE03,3C
+90000095,Mina Doruk,Soylu,2,EE03,2D
+90005806,Cem,Şenol,1,EE04,4D
+90008510,Eylül,Tepeli,2,EE03,5A
+90005147,Öykü Arda,Toprak,1,EE03,3D
+90002566,Tuna,Toprak,1,EE05,2A
+90005635,Ilgaz,Tunç,2,EE05,3B
+90000123,Koray Efe,Tunç,2,EE04,5D
+90000135,Efe Kaan,Uçar,1,EE03,4F
+90005121,Nehir,Uçar,1,EE03,3F
+90009309,Aylin,Ulusoy,2,EE04,3A
+90001227,Onur,Ulusoy,2,EE03,1A
+90006575,Arda Ilgaz,Ünsal,2,EE05,5A
+90008597,Aylin,Ünsal,1,EE04,4E
+90001034,Doruk Oya,Yalçın,2,EE04,1B
+90009202,Deniz,Yaman,2,EE04,2F
