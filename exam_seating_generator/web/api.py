@@ -12,7 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
-from ..allocation import assign, reuse_assignments
+from ..allocation import allocate
 from ..config import (
     compact_config,
     config_from_dict,
@@ -21,10 +21,9 @@ from ..config import (
     parse_config,
 )
 from ..fitting import suggest_rooms
-from ..models import Assignment, Student, active_students
+from ..models import Student
 from ..package import ExamPackage, render_exam
-from ..pdf.drawing import register_fonts
-from ..pdf.seating_plan import geometry
+from ..pdf.preflight import by_room, check_printable
 from ..roster import load_roster, parse_roster, sample_students
 from .library import parse_room_library, room_library
 
@@ -122,12 +121,9 @@ def check(body: Json, fit: bool = False) -> Json:
         if everyone is None:
             raise ValueError("Upload a roster before fitting students to rooms.")
         config = replace(config, rooms=suggest_rooms(config, everyone))
-    students = active_students(config, everyone) if everyone is not None else []
-    assignments = assign(config, students) if everyone is not None else []
-    grouped: dict[str, list[Assignment]] = {room.name: [] for room in config.rooms}
-    for item in assignments:
-        grouped[item.room].append(item)
-    register_fonts()
+    assignments = allocate(config, everyone).assignments if everyone is not None else []
+    grouped = by_room(config, assignments)
+    papers = check_printable(config, assignments).papers
     canonical = config_to_dict(config, source)
     compact = compact_config(canonical)
     return {
@@ -136,15 +132,15 @@ def check(body: Json, fit: bool = False) -> Json:
         "json": json.dumps(compact, ensure_ascii=False, indent=2) + "\n",
         "roster_checked": everyone is not None,
         "saved_assignments_pending": bool(source.get("reuse_assignments_file")),
-        "sections": section_counts(students),
+        "sections": section_counts([a.student for a in assignments]),
         "rooms": [
             {
                 "name": room.name,
-                "paper": geometry(room, grouped[room.name])["paper"],
+                "paper": papers[room.name],
                 "available": len(room.available_seats),
-                "sections": section_counts([a.student for a in grouped[room.name]]),
+                "sections": section_counts([a.student for a in people]),
             }
-            for room in config.rooms
+            for room, people in zip(config.rooms, grouped, strict=True)
         ],
     }
 
@@ -173,10 +169,8 @@ def generate_exam(body: Json) -> ExamPackage:
     elif saved and not source.get("reuse_assignments_file"):
         source["reuse_assignments_file"] = "saved_assignments.csv"
     everyone = parse_roster(roster)
-    students = active_students(config, everyone)
-    assignments = reuse_assignments(config, students, saved) if saved else assign(config, students)
     checksum = hashlib.sha256(roster.encode("utf-8")).hexdigest()
-    return render_exam(config, source, everyone, checksum, assignments, bool(saved))
+    return render_exam(allocate(config, everyone, saved or None), source, everyone, checksum)
 
 
 ACTIONS: dict[str, Callable[[Json], Json]] = {

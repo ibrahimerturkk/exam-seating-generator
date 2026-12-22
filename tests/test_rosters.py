@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from exam_seating_generator.allocation import assign, reuse_assignments, validate_assignments
+from exam_seating_generator.allocation import assign, validate_assignments
 from exam_seating_generator.models import Room, Student
 from exam_seating_generator.roster import (
     load_roster,
@@ -16,7 +16,7 @@ from exam_seating_generator.roster import (
     sample_students,
     sort_key,
 )
-from tests.test_generator import config, people, saved_text
+from tests.test_generator import config, people, reprint, saved_text
 
 
 @pytest.mark.parametrize("delimiter", [",", ";", "\t"])
@@ -225,7 +225,7 @@ def test_assignment_validation_rejects_invalid_allocations(case: str, message: s
 )
 def test_saved_csv_requires_headers_and_known_students(saved: str, message: str) -> None:
     with pytest.raises(ValueError, match=message):
-        reuse_assignments(config([Room("A", 2, 2, 2)]), people(2), saved)
+        reprint(config([Room("A", 2, 2, 2)]), people(2), saved)
 
 
 def test_saved_csv_survives_a_round_trip_through_a_spreadsheet() -> None:
@@ -235,10 +235,10 @@ def test_saved_csv_survives_a_round_trip_through_a_spreadsheet() -> None:
     saved = "student_id,room,seat\n" + "".join(
         f"{a.student.student_id.lstrip('0')},{a.room},{a.seat.lower()}\n" for a in result
     )
-    assert set(reuse_assignments(cfg, students, saved)) == set(result)
+    assert set(reprint(cfg, students, saved)) == set(result)
     twins = [Student("007", "A", "B"), Student("07", "C", "D")]
     with pytest.raises(ValueError, match="unknown/excluded student: 7"):
-        reuse_assignments(config([Room("A", 1, 2, 2)]), twins, "id,room,seat\n7,A,1A\n")
+        reprint(config([Room("A", 1, 2, 2)]), twins, "id,room,seat\n7,A,1A\n")
 
 
 def test_saved_csv_section_changes_require_resolution() -> None:
@@ -246,4 +246,4 @@ def test_saved_csv_section_changes_require_resolution() -> None:
     students = people(2)
     saved = saved_text(cfg, assign(cfg, students))
     with pytest.raises(ValueError, match="section does not match"):
-        reuse_assignments(cfg, [replace(students[0], section="2"), students[1]], saved)
+        reprint(cfg, [replace(students[0], section="2"), students[1]], saved)

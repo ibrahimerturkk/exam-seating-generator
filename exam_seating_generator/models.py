@@ -7,10 +7,11 @@ from dataclasses import dataclass
 from datetime import date, time
 from functools import lru_cache
 
-SEATING_POLICIES = ("front_first", "spread", "random")
+SEATING_POLICIES = ("front_first", "spread", "gaps", "random")
 SECTION_POLICIES = ("mixed", "separate_rooms", "keep_together")
 PAPER_SIZES = ("auto", "A4", "A3", "A2")
 SORT_ORDERS = ("turkish", "unicode")
+POSTED_IDS = ("full", "masked")
 
 
 def column_label(index: int) -> str:
@@ -83,6 +84,15 @@ class Room:
 
 
 @dataclass(frozen=True)
+class Pin:
+    """A student who must sit in a particular seat, whatever the seed decides."""
+
+    student_id: str
+    room: str
+    seat: str
+
+
+@dataclass(frozen=True)
 class Config:
     course: str
     exam_title: str
@@ -94,6 +104,8 @@ class Config:
     sort_order: str = "turkish"
     excluded_student_ids: tuple[str, ...] = ()
     section_policy: str = "mixed"
+    posted_ids: str = "full"
+    pinned_seats: tuple[Pin, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -101,6 +113,10 @@ class Assignment:
     student: Student
     room: str
     seat: str
+
+    @property
+    def place(self) -> tuple[str, str]:
+        return self.room, self.seat
 
 
 def active_students(

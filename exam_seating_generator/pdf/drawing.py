@@ -17,6 +17,7 @@ INK = colors.HexColor("#19212D")
 MUTED = colors.HexColor("#525A66")
 LINE = colors.HexColor("#7F8790")
 PALE = colors.HexColor("#F0F1F3")
+HATCH = colors.HexColor("#C3C8CF")
 MONTHS = (
     "",
     "January",
@@ -41,6 +42,18 @@ def register_fonts() -> None:
         if not path.is_file():
             raise ValueError(f"Missing bundled font: {path}")
         pdfmetrics.registerFont(TTFont(name, str(path)))
+
+
+def require_letters(value: str, what: str) -> None:
+    """Refuse text that would print as empty boxes."""
+    register_fonts()
+    known = pdfmetrics.getFont("Exam-Bold").face.charToGlyph
+    missing = sorted({char for char in value if ord(char) not in known and char != " "})
+    if missing:
+        raise ValueError(
+            f"The {what} {value!r} contains characters that the built-in font cannot print: "
+            f"{' '.join(missing)}. Write it with Latin, Greek, or Cyrillic letters."
+        )
 
 
 def text_width(value: str, size: float, bold: bool = False) -> float:
@@ -68,7 +81,7 @@ def fit_size(value: str, width: float, size: float, minimum: float, bold: bool =
     while text_width(value, size, bold) > width and size > minimum:
         size = round(size - 0.2, 2)
     if text_width(value, size, bold) > width:
-        raise ValueError(f"Text is too wide for the page: {value!r}")
+        raise ValueError(f"{value!r} is too long to print on one line. Shorten it.")
     return size
 
 
@@ -79,7 +92,7 @@ def wrap(
     current = ""
     for word in value.split():
         if text_width(word, size, bold) > width:
-            raise ValueError(f"Name does not fit the selected page width: {value!r}")
+            raise ValueError(f"{word!r} is too long for the space it has on the page.")
         proposed = f"{current} {word}".strip()
         if text_width(proposed, size, bold) > width:
             lines.append(current)
@@ -89,7 +102,7 @@ def wrap(
     if current:
         lines.append(current)
     if len(lines) > max_lines:
-        raise ValueError(f"Name requires more than {max_lines} lines: {value!r}")
+        raise ValueError(f"{value!r} needs more than {max_lines} lines.")
     return lines
 
 

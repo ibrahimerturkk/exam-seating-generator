@@ -11,12 +11,7 @@ from zipfile import ZipFile
 
 from pypdf import PdfReader
 
-from exam_seating_generator.allocation import (
-    assign,
-    reuse_assignments,
-    select_seats,
-    validate_assignments,
-)
+from exam_seating_generator.allocation import allocate, assign, validate_assignments
 from exam_seating_generator.config import read_config
 from exam_seating_generator.models import (
     Assignment,
@@ -29,8 +24,9 @@ from exam_seating_generator.models import (
 )
 from exam_seating_generator.package import assignments_csv, build
 from exam_seating_generator.pdf.drawing import register_fonts
-from exam_seating_generator.pdf.seating_plan import geometry
+from exam_seating_generator.pdf.seating_plan import plan_layout
 from exam_seating_generator.roster import read_roster
+from exam_seating_generator.seats import select_seats
 
 
 def people(count: int) -> list[Student]:
@@ -65,6 +61,10 @@ def roster_csv(path: Path, students: list[Student]) -> None:
 
 def saved_text(cfg: Config, assignments: list[Assignment]) -> str:
     return assignments_csv(cfg, assignments).decode("utf-8-sig")
+
+
+def reprint(cfg: Config, students: list[Student], saved: str) -> list[Assignment]:
+    return allocate(cfg, students, saved).assignments
 
 
 class InputTests(unittest.TestCase):
@@ -189,11 +189,11 @@ class AllocationTests(unittest.TestCase):
         students = people(8)
         result = assign(cfg, students)
         saved = saved_text(cfg, result)
-        restored = reuse_assignments(replace(cfg, seed="irrelevant"), students, saved)
+        restored = reprint(replace(cfg, seed="irrelevant"), students, saved)
         self.assertEqual(set(result), set(restored))
         changed = [replace(students[0], given_name="Wrong"), *students[1:]]
         with self.assertRaisesRegex(ValueError, "does not match"):
-            reuse_assignments(cfg, changed, saved)
+            reprint(cfg, changed, saved)
         broken = [result[0], replace(result[1], seat=result[0].seat), *result[2:]]
         with self.assertRaisesRegex(ValueError, "share"):
             validate_assignments(cfg, students, broken)
@@ -241,8 +241,8 @@ class OutputTests(unittest.TestCase):
             roster_csv(roster, people(65))
             report = build(cfg, {}, roster, base / "output")
             self.assertEqual(report["seating_paper_sizes"]["Large"], "A3")
-            self.assertEqual(report["door_list_pages"]["Large"], 3)
-            self.assertEqual(len(PdfReader(base / "output/EEE212_Door_Lists.pdf").pages), 3)
+            self.assertEqual(report["door_list_pages"]["Large"], 2)
+            self.assertEqual(len(PdfReader(base / "output/EEE212_Door_Lists.pdf").pages), 2)
 
     def test_bad_counts_do_not_create_partial_output(self) -> None:
         cfg = config([Room("A", 2, 2, 2)])
@@ -258,7 +258,7 @@ class OutputTests(unittest.TestCase):
         register_fonts()
         room = Room("Dense", 10, 8, 10, paper_size="A4")
         with self.assertRaisesRegex(ValueError, "no readable"):
-            geometry(room, [])
+            plan_layout(room, [])
 
 
 if __name__ == "__main__":

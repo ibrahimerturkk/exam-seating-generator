@@ -7,13 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from exam_seating_generator.allocation import assign, reuse_assignments, validate_assignments
+from exam_seating_generator.allocation import assign, validate_assignments
 from exam_seating_generator.config import config_from_dict
 from exam_seating_generator.fitting import section_plan, share_rooms, suggest_rooms
 from exam_seating_generator.models import Room, Student
 from exam_seating_generator.package import build
 from tests.test_config import settings
-from tests.test_generator import config, roster_csv, saved_text
+from tests.test_generator import config, reprint, roster_csv, saved_text
 
 
 def section_students(*sizes: int) -> list[Student]:
@@ -210,12 +210,12 @@ def test_saved_assignments_are_checked_against_section_rules() -> None:
     assert any(len({a.student.section for a in mixed if a.room == r.name}) > 1 for r in cfg.rooms)
     separate = replace(cfg, section_policy="separate_rooms")
     with pytest.raises(ValueError, match="different sections"):
-        reuse_assignments(separate, students, saved_text(cfg, mixed))
+        reprint(separate, students, saved_text(cfg, mixed))
     saved = saved_text(separate, assign(separate, students))
-    assert len(reuse_assignments(separate, students, saved)) == 8
+    assert len(reprint(separate, students, saved)) == 8
     locked = replace(separate, rooms=(replace(cfg.rooms[0], section="wrong"), cfg.rooms[1]))
     with pytest.raises(ValueError, match="do not match the configured section"):
-        reuse_assignments(locked, students, saved)
+        reprint(locked, students, saved)
     cfg = replace(cfg, section_policy="separate_rooms")
     split = assign(cfg, section_students(8))
     with pytest.raises(ValueError, match="split across rooms"):

@@ -14,12 +14,21 @@ from pathlib import Path
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from .allocation import assign, reuse_assignments
-from .models import Assignment, Config, Student, active_students, column_label, parse_seat
-from .pdf.drawing import register_fonts
-from .pdf.lists import door_lists
+from .allocation import Allocation, allocate
+from .config import config_to_dict
+from .models import Assignment, Config, Student, column_label, parse_seat
+from .pdf.lists import door_lists, posted_ids, room_finder
+from .pdf.preflight import by_room, check_printable
 from .pdf.seating_plan import seating_plans
-from .pdf.verify import door_entry, plan_entry, verify_room_pages
+from .pdf.verify import (
+    door_entry,
+    finder_entry,
+    page_texts,
+    plan_entry,
+    verify_entries,
+    verify_room_pages,
+)
+from .published import parse_published, restore
 from .roster import load_roster, sort_key
 from .text import decode_text
 
@@ -106,44 +115,60 @@ def validation_report(
 
 
 def render_exam(
-    config: Config,
+    allocation: Allocation,
     raw_config: dict[str, Any],
     everyone: list[Student],
     roster_sha256: str,
-    assignments: list[Assignment],
-    reused: bool,
 ) -> ExamPackage:
     """Draw, read back, and bundle every file without touching the disk."""
-    register_fonts()
-    students = active_students(config, everyone)
+    config, students = allocation.config, allocation.students
+    assignments = allocation.assignments
     report = validation_report(config, everyone, students, assignments)
-    grouped = [[a for a in assignments if a.room == room.name] for room in config.rooms]
+    check_printable(config, assignments)
+    grouped = by_room(config, assignments)
+    ids = posted_ids(config, students)
+    # Lists for a notice board must not give away the IDs they are meant to mask.
+    full_ids = {student_id: student_id for student_id in ids}
+    masked = [a for a in assignments if ids[a.student.student_id] != a.student.student_id]
     prefix = config.filename_prefix
-    names = {
-        "plans": f"{prefix}_Seating_Plans.pdf",
-        "doors": f"{prefix}_Door_Lists.pdf",
-        "assignments": f"{prefix}_Assignments.csv",
-    }
-    plans, papers = seating_plans(config, grouped)
-    verify_room_pages(plans, names["plans"], config.rooms, grouped, plan_entry)
-    doors, door_pages = door_lists(config, grouped)
-    verify_room_pages(
-        doors, names["doors"], config.rooms, grouped, door_entry, list(door_pages.values())
-    )
-    saved = assignments_csv(config, assignments)
-    # Re-import the saved CSV to catch export omissions and identity/seat mismatches.
-    exported = reuse_assignments(config, students, saved.decode("utf-8-sig"), names["assignments"])
-    if set(exported) != set(assignments):
-        raise ValueError("Saved assignment CSV did not round-trip correctly.")
-    files = {names["plans"]: plans, names["doors"]: doors, names["assignments"]: saved}
+    files: dict[str, bytes] = {}
+
+    plan_file = f"{prefix}_Seating_Plans.pdf"
+    files[plan_file], papers = seating_plans(config, grouped)
+    verify_room_pages(page_texts(files[plan_file]), plan_file, config.rooms, grouped, plan_entry)
+
+    door_file = f"{prefix}_Door_Lists.pdf"
+    files[door_file], door_pages = door_lists(config, grouped, ids)
+    pages, counts = page_texts(files[door_file]), list(door_pages.values())
+    verify_room_pages(pages, door_file, config.rooms, grouped, door_entry(ids), counts)
+    verify_entries(pages, door_file, "a posted list", [], masked, door_entry(full_ids))
     report.update(
         all_student_names_and_ids_found_in_pdfs=True,
-        assignment_csv_round_trip=True,
         seating_paper_sizes=papers,
-        door_list_file=names["doors"],
+        door_list_file=door_file,
         door_list_total_pages=sum(door_pages.values()),
         door_list_pages=door_pages,
+        posted_ids=config.posted_ids,
     )
+
+    if sum(bool(people) for people in grouped) > 1:
+        finder_file = f"{prefix}_Room_Finder.pdf"
+        files[finder_file], finder_pages = room_finder(config, assignments, ids)
+        pages = page_texts(files[finder_file])
+        verify_entries(pages, finder_file, "the list", assignments, [], finder_entry(ids))
+        verify_entries(pages, finder_file, "a posted list", [], masked, finder_entry(full_ids))
+        report.update(room_finder_file=finder_file, room_finder_pages=finder_pages)
+
+    saved_file = f"{prefix}_Assignments.csv"
+    files[saved_file] = assignments_csv(config, assignments)
+    # Re-import the saved CSV to catch export omissions and identity/seat mismatches.
+    exported = parse_published(files[saved_file].decode("utf-8-sig"), saved_file)
+    if set(restore(students, exported)) != set(assignments):
+        raise ValueError("Saved assignment CSV did not round-trip correctly.")
+    report["assignment_csv_round_trip"] = True
+    if allocation.changes is not None:
+        report["published_seats"] = allocation.changes.report(config)
+
     files["Validation_Report.json"] = json_bytes(report)
     files["manifest.json"] = json_bytes(
         {
@@ -152,8 +177,8 @@ def render_exam(
             "created_utc": datetime.now(timezone.utc).isoformat(),
             "seed": config.seed,
             "roster_sha256": roster_sha256,
-            "reused_assignments": reused,
-            "config": raw_config,
+            "reused_assignments": allocation.changes is not None,
+            "config": config_to_dict(config, raw_config),
             "files": list(files),
             "assignments": [
                 {**asdict(a.student), "room": a.room, "seat": a.seat} for a in assignments
@@ -209,27 +234,19 @@ def build(
     raw_config: dict[str, Any],
     roster_path: Path,
     output: Path,
-    reuse_path: Path | None = None,
+    saved_path: Path | None = None,
     overwrite: bool = False,
+    update: bool = False,
 ) -> dict[str, Any]:
     """Read, allocate, render, and publish one exam from files on disk."""
     roster_bytes = roster_path.read_bytes()
     roster = load_roster(roster_bytes, roster_path.name)
-    students = active_students(config, roster.students)
-    if reuse_path:
-        saved, _ = decode_text(reuse_path.read_bytes(), reuse_path.name)
-        assignments = reuse_assignments(config, students, saved, reuse_path.name)
-    else:
-        assignments = assign(config, students)
+    saved = decode_text(saved_path.read_bytes(), saved_path.name)[0] if saved_path else None
+    label = saved_path.name if saved_path else ""
+    allocation = allocate(config, roster.students, saved, not update, label)
     output = output.resolve()
     check_destination(output, overwrite)
-    package = render_exam(
-        config,
-        raw_config,
-        roster.students,
-        hashlib.sha256(roster_bytes).hexdigest(),
-        assignments,
-        reuse_path is not None,
-    )
+    checksum = hashlib.sha256(roster_bytes).hexdigest()
+    package = render_exam(allocation, raw_config, roster.students, checksum)
     publish(package.files, output)
     return {**package.report, "output": str(output), "notes": roster.notes}

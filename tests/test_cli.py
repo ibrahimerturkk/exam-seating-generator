@@ -5,10 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from exam_seating_generator.allocation import assign, reuse_assignments
+from exam_seating_generator.allocation import assign
 from exam_seating_generator.cli import main
 from exam_seating_generator.config import read_config
 from exam_seating_generator.roster import read_roster
+from tests.test_generator import reprint
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -47,7 +48,7 @@ def test_cli_fresh_and_reuse_overrides(tmp_path: Path) -> None:
     assert main(["--config", str(path), "--output", str(tmp_path / "fresh"), "--fresh"]) == 0
     fresh = tmp_path / "fresh/EEE212_Assignments.csv"
     saved = fresh.read_text(encoding="utf-8-sig")
-    assert set(reuse_assignments(cfg, students, saved)) == set(assign(cfg, students))
+    assert set(reprint(cfg, students, saved)) == set(assign(cfg, students))
     manifest = json.loads((tmp_path / "fresh/manifest.json").read_text())
     assert manifest["reused_assignments"] is False
     assert (
@@ -91,5 +92,10 @@ def test_cli_input_errors_have_no_tracebacks(
     with pytest.raises(SystemExit) as error:
         main(args)
     assert error.value.code == 2
-    assert capsys.readouterr().err.startswith("Error:")
+    message = capsys.readouterr().err
+    assert "Traceback" not in message
+    if case == "conflicting-options":
+        assert "--reuse-assignments: not allowed with argument --fresh" in message
+    else:
+        assert message.startswith("Error:")
     assert not (tmp_path / "exam").exists()

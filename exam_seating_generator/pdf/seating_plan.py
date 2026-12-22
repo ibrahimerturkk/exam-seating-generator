@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import io
 from itertools import pairwise
-from typing import TypedDict
+from typing import NamedTuple
 
-from reportlab.lib import colors
 from reportlab.lib.pagesizes import A2, A3, A4, landscape
 from reportlab.pdfgen import canvas
 
-from ..models import Assignment, Config, Room, column_label, seat_code
+from ..models import Assignment, Config, Room, column_label, parse_seat, seat_code
 from .drawing import (
+    HATCH,
     INK,
     LINE,
     MUTED,
@@ -24,150 +24,176 @@ from .drawing import (
     wrap,
 )
 
-LEFT = 45
-AISLE = 18
-ROW_GAP = 3
+PAPERS = {"A4": landscape(A4), "A3": landscape(A3), "A2": landscape(A2)}
+LEFT, RIGHT = 45, 24
+TOP, BOTTOM = 99, 80  # Kept free for the heading and for attendance.
+AISLE, ROW_GAP = 18, 3
+MIN_WIDTH = 92  # Leaves room for a signature.
+LABELLED_WIDTH = 110  # Narrower boxes leave out the label and use the whole width to sign.
+ONE_LINE, TWO_LINES = 47, 54  # Lowest seat boxes for names on one or two lines.
+NAME, SMALLEST_NAME, NAME_LEADING = 9.4, 7.8, 10.5
 
 
-class Geometry(TypedDict):
+class Layout(NamedTuple):
     paper: str
     width: float
     height: float
     seat_width: float
     seat_height: float
-    top: float
 
 
-def geometry(room: Room, assignments: list[Assignment]) -> Geometry:
-    """Select a readable sheet size; never silently shrink a dense grid."""
-    sizes = {"A4": landscape(A4), "A3": landscape(A3), "A2": landscape(A2)}
-    options = sizes if room.paper_size == "auto" else {room.paper_size: sizes[room.paper_size]}
-    last_problem = ""
-    for paper, (w, h) in options.items():
-        seat_w = (w - LEFT - 24 - len(room.aisles_after) * AISLE) / room.columns
-        seat_h = min(90, (h - 198 - (room.rows - 1) * ROW_GAP) / room.rows)
-        if seat_w < 110 or seat_h < 54:
-            last_problem = "Seat boxes would be too small for names and signatures."
+def name_lines(name: str, width: float, height: float) -> tuple[list[str], float]:
+    """Prefer one line at a readable size, then two lines where the box is tall enough."""
+    if text_width(name, SMALLEST_NAME, True) <= width:
+        return [name], fit_size(name, width, NAME, SMALLEST_NAME, True)
+    if height < TWO_LINES:
+        raise ValueError(f"{name!r} needs two lines, but the rows are too close together.")
+    return wrap(name, width, NAME, True), NAME
+
+
+def plan_layout(room: Room, assignments: list[Assignment]) -> Layout:
+    """Pick the smallest readable sheet; never silently shrink a dense grid."""
+    sizes = PAPERS if room.paper_size == "auto" else {room.paper_size: PAPERS[room.paper_size]}
+    problem = ""
+    for paper, (width, height) in sizes.items():
+        seat_width = (width - LEFT - RIGHT - len(room.aisles_after) * AISLE) / room.columns
+        seat_height = min(90, (height - TOP - BOTTOM - (room.rows - 1) * ROW_GAP) / room.rows)
+        if seat_width < MIN_WIDTH or seat_height < ONE_LINE:
+            problem = "Seat boxes would be too small for names and signatures."
             continue
         try:
             for item in assignments:
-                wrap(item.student.full_name, seat_w - 12, 9.4, True)
-                header = text_width(item.seat, 8.5, True) + text_width(item.student.student_id, 8)
-                if header + 20 > seat_w:
-                    raise ValueError("Seat code and student ID do not fit in a seat box.")
+                name_lines(item.student.full_name, seat_width - 12, seat_height)
+                code = text_width(item.seat, 8.5, True) + text_width(item.student.student_id, 8)
+                if code + 20 > seat_width:
+                    raise ValueError(f"ID {item.student.student_id} does not fit in a seat box.")
         except ValueError as error:
-            last_problem = str(error)
+            problem = str(error)
             continue
-        return {
-            "paper": paper,
-            "width": w,
-            "height": h,
-            "seat_width": seat_w,
-            "seat_height": seat_h,
-            "top": h - 118,
-        }
+        return Layout(paper, width, height, seat_width, seat_height)
+    larger = "" if room.paper_size == "auto" else "set paper_size to 'auto', "
     raise ValueError(
-        f"{room.name}: no readable {room.paper_size} seating layout. {last_problem} "
-        "Use paper_size 'auto', a smaller grid, or split the room into smaller plans."
+        f"{room.name}: no readable {room.paper_size} seating plan. {problem} "
+        f"To fix this, {larger}use a smaller grid, or split the room into two plans."
     )
+
+
+def heading_sizes(config: Config, room: Room, width: float) -> tuple[float, float]:
+    room_size = fit_size(room.name, width * 0.35, 26, 12, True)
+    available = width - 66 - text_width(room.name, room_size, True)
+    return fit_size(exam_title(config), available, 16, 8.5, True), room_size
 
 
 def seat_x(room: Room, seat_width: float, col: int) -> float:
     return LEFT + col * seat_width + room.block(col) * AISLE
 
 
-def draw_header(
-    c: canvas.Canvas, config: Config, room: Room, w: float, h: float, count: int
-) -> None:
-    room_size = fit_size(room.name, w * 0.3, 26, 14, True)
-    title = exam_title(config)
-    title_size = fit_size(title, w - 75 - text_width(room.name, room_size, True), 16, 11, True)
-    draw_text(c, 24, h - 29, title, title_size, True)
-    draw_text(c, 24, h - 47, "SEATING PLAN AND ATTENDANCE", 10, True, MUTED)
-    draw_text(c, w - 24, h - 31, room.name, room_size, True, align="right")
-    draw_text(c, 24, h - 66, f"Date: {date_label(config)}", 10)
-    draw_text(c, 235, h - 66, f"Time: {config.time:%H:%M}", 10)
-    draw_text(c, w - 24, h - 66, f"Student count: {count}", 10, align="right")
-    c.setStrokeColor(LINE)
-    c.setLineWidth(0.5)
-    c.line(24, h - 76, w - 24, h - 76)
+def draw_heading(c: canvas.Canvas, config: Config, room: Room, page: Layout, count: int) -> None:
+    width, height = page.width, page.height
+    title_size, room_size = heading_sizes(config, room, width)
+    draw_text(c, 24, height - 30, exam_title(config), title_size, True)
+    draw_text(c, width - 24, height - 33, room.name, room_size, True, align="right")
+    when = f"Date: {date_label(config)}     Time: {config.time:%H:%M}"
+    draw_text(c, 24, height - 49, "SEATING PLAN AND ATTENDANCE", 9, True, MUTED)
+    draw_text(
+        c, 24 + text_width("SEATING PLAN AND ATTENDANCE", 9, True) + 22, height - 49, when, 10
+    )
+    draw_text(c, width - 24, height - 49, f"Student count: {count}", 10, align="right")
     c.setFillColor(PALE)
     c.setStrokeColor(INK)
-    board_w = min(250, w * 0.4)
-    c.roundRect((w - board_w) / 2, h - 99, board_w, 23, 2, stroke=1, fill=1)
-    draw_text(c, w / 2, h - 92, "BOARD / FRONT", 11, True, align="center")
+    c.setLineWidth(0.5)
+    board = min(250, width * 0.4)
+    c.roundRect((width - board) / 2, height - 79, board, 21, 2, stroke=1, fill=1)
+    draw_text(c, width / 2, height - 72.5, "BOARD / FRONT", 10.5, True, align="center")
 
 
-def draw_footer(c: canvas.Canvas, config: Config, room: Room, w: float) -> None:
-    last = column_label(room.columns - 1)
-    note = f"Row 1 is nearest the board. Facing the board, A-{last} run left to right."
+def draw_footer(c: canvas.Canvas, config: Config, room: Room, page: Layout) -> None:
+    letters = f"A to {column_label(room.columns - 1)}" if room.columns > 1 else "A"
+    note = f"Row 1 is nearest the board. Facing the board, places run left to right: {letters}."
+    if page.seat_width < LABELLED_WIDTH:
+        note += " Students sign on the line in their place."
+    if room.blocked_seats:
+        note += " Hatched places are not in use."
     draw_text(c, LEFT, 67, note, 8.2, color=MUTED)
     draw_text(c, 24, 47, "Students present: ________     Students absent: ________", 9)
-    draw_text(
-        c,
-        24,
-        28,
-        "Proctor Name: ____________________________________     Signature: __________________________",
-        9,
-    )
-    draw_text(c, w - 24, 13, f"{room.name} / {config.course}", 7.5, color=MUTED, align="right")
+    signature = f"Proctor Name: {'_' * 36}     Signature: {'_' * 26}"
+    draw_text(c, 24, 28, signature, 9)
+    draw_text(c, page.width - 24, 13, f"{room.name} / {config.course}", 7.5, False, MUTED, "right")
+
+
+def draw_blocked(c: canvas.Canvas, x: float, y: float, width: float, height: float) -> None:
+    c.saveState()
+    outline = c.beginPath()
+    outline.rect(x, y, width, height)
+    c.clipPath(outline, stroke=0, fill=0)
+    c.setStrokeColor(HATCH)
+    c.setLineWidth(0.5)
+    offset = -height
+    while offset < width:
+        c.line(x + offset, y, x + offset + height, y + height)
+        offset += 7
+    c.restoreState()
 
 
 def draw_occupant(
-    c: canvas.Canvas, item: Assignment, x: float, y: float, sw: float, sh: float
+    c: canvas.Canvas, item: Assignment, x: float, y: float, width: float, height: float
 ) -> None:
-    draw_text(c, x + 6, y + sh - 10, item.seat, 8.5, True)
-    draw_text(c, x + sw - 6, y + sh - 10, item.student.student_id, 8, color=MUTED, align="right")
-    for i, line in enumerate(wrap(item.student.full_name, sw - 12, 9.4, True)):
-        draw_text(c, x + sw / 2, y + sh - 23 - i * 10.5, line, 9.4, True, align="center")
-    draw_text(c, x + 6, y + 7, "Signature:", 6.8, color=MUTED)
+    draw_text(c, x + 6, y + height - 11, item.seat, 8.5, True)
+    draw_text(c, x + width - 6, y + height - 11, item.student.student_id, 8, False, MUTED, "right")
+    lines, size = name_lines(item.student.full_name, width - 12, height)
+    for i, line in enumerate(lines):
+        baseline = y + height - 23.5 - i * NAME_LEADING
+        draw_text(c, x + width / 2, baseline, line, size, True, align="center")
+    start = 7
+    if width >= LABELLED_WIDTH:
+        draw_text(c, x + 6, y + 6, "Signature:", 6.8, color=MUTED)
+        start = 41
+    c.setStrokeColor(LINE)
     c.setLineWidth(0.35)
-    c.line(x + 41, y + 6, x + sw - 7, y + 6)
+    c.line(x + start, y + 5, x + width - 7, y + 5)
 
 
-def seating_page(
-    c: canvas.Canvas, config: Config, room: Room, assignments: list[Assignment]
-) -> Geometry:
-    g = geometry(room, assignments)
-    w, h, sw, sh = g["width"], g["height"], g["seat_width"], g["seat_height"]
-    c.setPageSize((w, h))
-    draw_header(c, config, room, w, h, len(assignments))
+def draw_plan(c: canvas.Canvas, config: Config, room: Room, assignments: list[Assignment]) -> str:
+    page = plan_layout(room, assignments)
+    width, height = page.seat_width, page.seat_height
+    c.setPageSize((page.width, page.height))
+    draw_heading(c, config, room, page, len(assignments))
     occupied = {a.seat: a for a in assignments}
+    blocked = {parse_seat(code) for code in room.blocked_seats}
     for col in range(room.columns):
-        draw_text(
-            c, seat_x(room, sw, col) + sw / 2, h - 109, column_label(col), 10, True, align="center"
-        )
+        middle = seat_x(room, width, col) + width / 2
+        draw_text(c, middle, page.height - 92, column_label(col), 10, True, align="center")
     for row in range(1, room.rows + 1):
-        y = g["top"] - (row - 1) * (sh + ROW_GAP) - sh
-        draw_text(c, 29, y + sh / 2 - 4, row, 10, True, align="center")
+        y = page.height - TOP - (row - 1) * (height + ROW_GAP) - height
+        draw_text(c, 29, y + height / 2 - 4, row, 10, True, align="center")
         for col in range(room.columns):
-            x = seat_x(room, sw, col)
-            c.setFillColor(colors.white)
+            x, code = seat_x(room, width, col), seat_code(row, col)
+            if (row, col) in blocked:
+                draw_blocked(c, x, y, width, height)
             c.setStrokeColor(LINE)
             c.setLineWidth(0.45)
-            c.rect(x, y, sw, sh, stroke=1, fill=1)
-            item = occupied.get(seat_code(row, col))
-            if item is not None:  # Unoccupied and blocked seats are both left blank.
-                draw_occupant(c, item, x, y, sw, sh)
+            c.rect(x, y, width, height, stroke=1, fill=0)
+            if code in occupied:
+                draw_occupant(c, occupied[code], x, y, width, height)
+            elif (row, col) not in blocked:
+                draw_text(c, x + 6, y + height - 11, code, 8.5, color=LINE)
         for left, right in pairwise((0, *room.aisles_after, room.columns)):
             c.setStrokeColor(INK)
             c.setLineWidth(0.75)
-            c.rect(seat_x(room, sw, left), y, (right - left) * sw, sh, stroke=1, fill=0)
-    draw_footer(c, config, room, w)
+            c.rect(seat_x(room, width, left), y, (right - left) * width, height, stroke=1, fill=0)
+    draw_footer(c, config, room, page)
     c.showPage()
-    return g
+    return page.paper
 
 
 def seating_plans(config: Config, grouped: list[list[Assignment]]) -> tuple[bytes, dict[str, str]]:
     """Return the PDF and the paper size chosen for each room."""
-    for room, people in zip(config.rooms, grouped, strict=True):
-        geometry(room, people)  # Preflight all room grids before drawing anything.
     buffer = io.BytesIO()
     c = canvas.Canvas(buffer)
     c.setTitle(f"{config.course} {config.exam_title} - Seating Plans")
     c.setAuthor(config.course)
     papers = {
-        room.name: seating_page(c, config, room, people)["paper"]
+        room.name: draw_plan(c, config, room, people)
         for room, people in zip(config.rooms, grouped, strict=True)
     }
     c.save()

@@ -12,10 +12,12 @@ from typing import Any
 
 from .models import (
     PAPER_SIZES,
+    POSTED_IDS,
     SEATING_POLICIES,
     SECTION_POLICIES,
     SORT_ORDERS,
     Config,
+    Pin,
     Room,
     parse_seat,
 )
@@ -38,6 +40,8 @@ EXAM_SETTINGS = {
     "reuse_assignments_file",
     "room_defaults",
     "section_policy",
+    "posted_ids",
+    "pinned_seats",
 }
 ROOM_SETTINGS = {
     "rows",
@@ -64,7 +68,8 @@ def integer(value: object, label: str, minimum: int = 1) -> int:
 
 def choice(value: object, allowed: tuple[str, ...], label: str) -> str:
     if not isinstance(value, str) or value not in allowed:
-        raise ValueError(f"{label} must be {', '.join(allowed[:-1])}, or {allowed[-1]}.")
+        options = f"{', '.join(allowed[:-1])}{',' * (len(allowed) > 2)} or {allowed[-1]}"
+        raise ValueError(f"{label} must be {options}.")
     return value
 
 
@@ -202,6 +207,33 @@ def rooms_from_dict(raw: dict[str, Any], section_policy: str) -> tuple[Room, ...
     return rooms
 
 
+def pins_from_dict(raw: dict[str, Any], rooms: tuple[Room, ...]) -> tuple[Pin, ...]:
+    items = raw.get("pinned_seats", [])
+    if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+        raise ValueError("pinned_seats must be a list of tables.")
+    usable = {room.name: set(room.available_seats) for room in rooms}
+    pins = []
+    for item in items:
+        check_keys(item, {"student_id", "room", "seat"}, "pinned seat")
+        values = [item.get(key) for key in ("student_id", "room", "seat")]
+        if any(not isinstance(value, str) or not value.strip() for value in values):
+            raise ValueError("Every pinned seat needs a student_id, a room, and a seat.")
+        pin = Pin(*map(clean, values))
+        if pin.room not in usable:
+            raise ValueError(f"Student {pin.student_id} is pinned to an unknown room: {pin.room}.")
+        if pin.seat not in usable[pin.room]:
+            raise ValueError(
+                f"Student {pin.student_id} is pinned to {pin.room} {pin.seat}, "
+                "which is blocked or outside the grid."
+            )
+        pins.append(pin)
+    if len({pin.student_id for pin in pins}) != len(pins):
+        raise ValueError("A student can be pinned to only one seat.")
+    if len({(pin.room, pin.seat) for pin in pins}) != len(pins):
+        raise ValueError("Two students are pinned to the same seat.")
+    return tuple(pins)
+
+
 def exam_datetime(raw: dict[str, Any]) -> tuple[date, time]:
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw["date"]):
         raise ValueError("date must be YYYY-MM-DD (quote it in TOML).")
@@ -244,6 +276,7 @@ def config_from_dict(raw: Any) -> Config:
         raise ValueError(
             "filename_prefix may contain only letters, numbers, hyphens, and underscores."
         )
+    rooms = rooms_from_dict(raw, section_policy)
     return Config(
         clean(raw["course"]),
         clean(raw["exam_title"]),
@@ -251,10 +284,12 @@ def config_from_dict(raw: Any) -> Config:
         exam_time,
         str(raw["seed"]),
         prefix,
-        rooms_from_dict(raw, section_policy),
+        rooms,
         sort_order,
         tuple(excluded),
         section_policy,
+        choice(raw.get("posted_ids", "full"), POSTED_IDS, "posted_ids"),
+        pins_from_dict(raw, rooms),
     )
 
 
@@ -269,6 +304,7 @@ def config_to_dict(config: Config, source: dict[str, Any]) -> dict[str, Any]:
         "filename_prefix": config.filename_prefix,
         "sort_order": config.sort_order,
         "section_policy": config.section_policy,
+        "posted_ids": config.posted_ids,
         "excluded_student_ids": list(config.excluded_student_ids),
         "rooms": [
             {
@@ -279,6 +315,8 @@ def config_to_dict(config: Config, source: dict[str, Any]) -> dict[str, Any]:
             for room in config.rooms
         ],
     }
+    if config.pinned_seats:
+        result["pinned_seats"] = [asdict(pin) for pin in config.pinned_seats]
     for key in ("roster_file", "reuse_assignments_file"):
         if source.get(key):
             result[key] = source[key]
@@ -319,12 +357,13 @@ def config_to_toml(config: dict[str, Any]) -> str:
 
     lines = ["# Created with the exam room planner. Paths are relative to this file."]
     for key, item in config.items():
-        if key not in ("rooms", "room_defaults"):
+        if key not in ("rooms", "room_defaults", "pinned_seats"):
             lines.append(f"{key} = {value(item)}")
     if config.get("room_defaults"):
         lines += ["", "[room_defaults]"]
         lines += [f"{key} = {value(item)}" for key, item in config["room_defaults"].items()]
-    for room in config["rooms"]:
-        lines += ["", "[[rooms]]"]
-        lines += [f"{key} = {value(item)}" for key, item in room.items()]
+    for table in ("rooms", "pinned_seats"):
+        for entry in config.get(table, []):
+            lines += ["", f"[[{table}]]"]
+            lines += [f"{key} = {value(item)}" for key, item in entry.items()]
     return "\n".join(lines) + "\n"
