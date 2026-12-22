@@ -1,5 +1,6 @@
 """The UI uses the same validators as the CLI and exports runnable configs."""
 
+import base64
 import json
 from contextlib import closing
 from http.client import HTTPConnection
@@ -14,6 +15,11 @@ from exam_seating_generator.web import server as web_server
 from exam_seating_generator.web.api import api_request
 from exam_seating_generator.web.server import EditorHandler, main
 from tests.test_config import settings
+
+
+def upload(content: str | bytes, filename: str = "roster.csv") -> dict[str, str]:
+    data = content.encode("utf-8") if isinstance(content, str) else content
+    return {"data": base64.b64encode(data).decode("ascii"), "filename": filename}
 
 
 def roster() -> str:

@@ -1,9 +1,3 @@
-export const policies = {
-  mixed: "Mix sections across rooms",
-  separate_rooms: "One section per room",
-  keep_together: "Keep each section in one room",
-};
-
 export function columnLabel(index) {
   let result = "";
   for (let n = index + 1; n; n = Math.floor((n - 1) / 26)) {
@@ -49,10 +43,6 @@ export function duplicateRoom(room, rooms) {
   return { ...structuredClone(room), name };
 }
 
-export function safePrefix(course) {
-  return course.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9_-]/g, "") || "Exam";
-}
-
 export function blankConfig() {
   const now = new Date();
   const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
@@ -63,7 +53,7 @@ export function blankConfig() {
 
 export function exportConfig(state) {
   const result = structuredClone(state);
-  result.filename_prefix = result.filename_prefix || safePrefix(result.course);
+  if (!result.filename_prefix) delete result.filename_prefix; // Derived from the course by the server.
   if (!result.roster_file) delete result.roster_file;
   if (!result.reuse_assignments_file) delete result.reuse_assignments_file;
   if (result.section_policy === "mixed") result.rooms.forEach(room => { room.section = ""; });
@@ -76,11 +66,27 @@ export function mergeRoomLibrary(current, imported) {
   return [...rooms.values()];
 }
 
+function isPlaceholder(room) {
+  return /^Room \d+$/.test(room.name)
+    && JSON.stringify({ ...newRoom(), ...room }) === JSON.stringify({ ...newRoom(), name: room.name });
+}
+
+/** Add and remove library rooms. Rooms that exist only in this exam always stay. */
 export function selectLibraryRooms(current, library, names) {
-  if (!names.length) throw new Error("Choose at least one room for this exam.");
-  const selected = new Set(names);
-  const rooms = library.filter(room => selected.has(room.name)).map(room =>
-    structuredClone(current.find(item => item.name === room.name) || { ...room, student_count: 0, section: "" }));
-  if (rooms.length !== selected.size) throw new Error("A selected room is no longer in the library.");
-  return rooms;
+  const selected = new Set(names), known = new Set(library.map(room => room.name));
+  if (names.some(name => !known.has(name))) throw new Error("A selected room is no longer in the library.");
+  const kept = current.filter(room => known.has(room.name) ? selected.has(room.name) : !(names.length && isPlaceholder(room)));
+  const present = new Set(kept.map(room => room.name));
+  const added = library.filter(room => selected.has(room.name) && !present.has(room.name))
+    .map(room => ({ ...room, student_count: 0, section: "" }));
+  if (!kept.length && !added.length) throw new Error("Choose at least one room for this exam.");
+  return structuredClone([...kept, ...added]);
+}
+
+/** Send files as bytes: the server detects encodings such as Turkish Windows. */
+export async function fileData(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(binary);
 }

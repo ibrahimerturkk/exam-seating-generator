@@ -7,7 +7,8 @@ from collections.abc import Callable, Sequence
 
 from pypdf import PdfReader
 
-from ..models import Assignment, Room, clean
+from ..models import Assignment, Room
+from ..text import clean
 
 
 def plan_entry(item: Assignment) -> str:

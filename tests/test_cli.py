@@ -24,6 +24,22 @@ def test_cli_resolves_roster_relative_to_config_from_another_directory(
     assert (tmp_path / "exam/EEE212_Door_Lists.pdf").is_file()
 
 
+def test_cli_reads_turkish_excel_rosters_and_asks_to_check_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    raw = json.loads((ROOT / "examples/mixed_rooms.json").read_text(encoding="utf-8"))
+    raw["roster_file"] = "liste.csv"
+    rows = "".join(f"0000{i:02};İpek{i};Doğan\n" for i in range(12))
+    (tmp_path / "liste.csv").write_bytes(f"Öğrenci No;Ad;Soyad\n{rows}".encode("cp1254"))
+    (tmp_path / "exam.json").write_text(json.dumps(raw), encoding="utf-8")
+    config = str(tmp_path / "exam.json")
+    assert main(["--config", config, "--output", str(tmp_path / "exam")]) == 0
+    output = capsys.readouterr().out
+    assert "Check: liste.csv is saved as Windows-1254" in output and "Doğan, İpek0" in output
+    saved = (tmp_path / "exam/EEE212_Assignments.csv").read_text(encoding="utf-8-sig")
+    assert "İpek11" in saved
+
+
 def test_cli_fresh_and_reuse_overrides(tmp_path: Path) -> None:
     path = ROOT / "examples/current_exam.toml"
     cfg, _ = read_config(path)

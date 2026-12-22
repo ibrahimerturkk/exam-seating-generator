@@ -12,7 +12,6 @@ from zipfile import ZipFile
 from pypdf import PdfReader
 
 from exam_seating_generator.allocation import (
-    active_students,
     assign,
     reuse_assignments,
     select_seats,
@@ -24,6 +23,7 @@ from exam_seating_generator.models import (
     Config,
     Room,
     Student,
+    active_students,
     column_label,
     parse_seat,
 )

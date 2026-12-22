@@ -1,5 +1,5 @@
 import { available, blankConfig, columnLabel, duplicateRoom, exportConfig, newRoom,
-  resizeRoom, safePrefix, toggleAisle, toggleSeat, mergeRoomLibrary, selectLibraryRooms } from "./model.js";
+  resizeRoom, toggleAisle, toggleSeat, mergeRoomLibrary, selectLibraryRooms, fileData } from "./model.js";
 
 const $ = id => document.getElementById(id);
 const storageKey = "exam-room-planner-v1";
@@ -138,7 +138,6 @@ function clampCount() {
 for (const key of examFields) $(key).addEventListener("input", event => {
   state[key] = event.target.value;
   changed();
-  if (key === "course") $("filename_prefix").placeholder = `Automatic: ${safePrefix(state.course)}`;
 });
 $("excluded_student_ids").addEventListener("input", event => { state.excluded_student_ids = event.target.value.split(/\s+/).filter(Boolean); changed(); });
 $("section_policy").addEventListener("change", event => {
@@ -203,6 +202,7 @@ function setBusy(value) {
 }
 
 function showResults(result) {
+  $("filename_prefix").placeholder = `Automatic: ${result.config.filename_prefix}`;
   $("review-status").textContent = result.roster_checked ? "Verified with your roster. Every student fits and section rules are satisfied." : "Room layouts verified. Upload a roster to also check student totals and sections.";
   if (result.saved_assignments_pending) $("review-status").textContent += " Saved assignments are configured; that file will be checked when generating PDFs.";
   $("check-results").replaceChildren(...result.rooms.map(room => {
@@ -246,9 +246,7 @@ $("roster-upload").addEventListener("change", async event => {
   if (file.size > 1024 * 1024) { message("Choose a roster smaller than 1 MB.", "error"); event.target.value = ""; return; }
   setBusy(true);
   try {
-    const content = await file.text();
-    const summary = await api("/api/roster", { content, filename: file.name });
-    useRoster(content, summary);
+    useRoster(await api("/api/roster", { data: await fileData(file), filename: file.name }));
   } catch (error) { message(error.message, "error"); event.target.value = ""; }
   finally { setBusy(false); }
 });
@@ -284,20 +282,21 @@ function clearRoster() {
   $("roster-status").textContent = "Load a roster to generate PDFs. Student data stays in this local session.";
 }
 
-function useRoster(content, summary) {
-  rosterText = content;
+function useRoster(summary) {
+  rosterText = summary.content;
   state.roster_file = summary.filename; $("roster_file").value = summary.filename;
   const sections = Object.entries(summary.sections).map(([name, count]) => `${name === "No section" ? name : `Section ${name}`}: ${count}`).join(" · ");
-  $("roster-status").textContent = `${summary.filename} · ${summary.students} students · ${summary.format === "section_list" ? "Section-headed list detected" : "CSV table detected"}. ${sections}`;
+  $("roster-status").textContent = `${summary.filename} · ${summary.students} students · ${summary.format === "section_list" ? "Section-headed list detected" : "CSV table detected"}. ${sections}. Names look like: ${summary.names.join("; ")}.`;
   $("clear-roster").hidden = false;
   changed();
-  message(`Loaded ${summary.students} students. Review your counts or use auto-fit.`, "success");
+  if (summary.notes.length) message(summary.notes.join(" "));
+  else message(`Loaded ${summary.students} students. Review your counts or use auto-fit.`, "success");
 }
 
 $("nearby-roster").addEventListener("click", async () => {
   if (busy) return;
   setBusy(true);
-  try { const result = await api("/api/nearby-roster", {}); useRoster(result.content, result); }
+  try { useRoster(await api("/api/nearby-roster", {})); }
   catch (error) { message(error.message, "error"); }
   finally { setBusy(false); }
 });

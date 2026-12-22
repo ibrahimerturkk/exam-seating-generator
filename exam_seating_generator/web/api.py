@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import json
 from collections import Counter
@@ -10,7 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
-from ..allocation import active_students, assign, reuse_assignments, suggest_rooms
+from ..allocation import assign, reuse_assignments
 from ..config import (
     compact_config,
     config_from_dict,
@@ -18,11 +20,12 @@ from ..config import (
     config_to_toml,
     parse_config,
 )
-from ..models import Assignment, Student
+from ..fitting import suggest_rooms
+from ..models import Assignment, Student, active_students
 from ..package import ExamPackage, render_exam
 from ..pdf.drawing import register_fonts
 from ..pdf.seating_plan import geometry
-from ..roster import is_section_list, parse_roster
+from ..roster import load_roster, parse_roster, sample_students
 from .library import parse_room_library, room_library
 
 Json = dict[str, Any]
@@ -41,13 +44,31 @@ def section_counts(students: list[Student]) -> dict[str, int]:
     return dict(Counter(s.section or "No section" for s in students))
 
 
-def roster_summary(content: str, filename: str = "roster.csv") -> Json:
-    students = parse_roster(content, filename)
+def uploaded_file(body: Json, wanted: str) -> tuple[bytes, str]:
+    """Files arrive as base64, because a browser would guess their encoding wrong."""
+    data, filename = body.get("data"), body.get("filename")
+    if not isinstance(data, str) or not isinstance(filename, str):
+        raise ValueError(f"Choose a {wanted}.")
+    try:
+        content = base64.b64decode(data, validate=True)
+    except binascii.Error:
+        raise ValueError(f"The {wanted} was not uploaded correctly. Try again.") from None
+    if len(content) > MAX_UPLOAD:
+        raise ValueError(f"Choose a {wanted} smaller than 1 MB.")
+    return content, filename
+
+
+def roster_summary(data: bytes, filename: str) -> Json:
+    roster = load_roster(data, filename)
     return {
         "filename": filename,
-        "students": len(students),
-        "sections": section_counts(students),
-        "format": "section_list" if is_section_list(content.lstrip("\ufeff")) else "table",
+        "content": roster.content,
+        "students": len(roster.students),
+        "sections": section_counts(roster.students),
+        "format": roster.kind,
+        "encoding": roster.encoding,
+        "names": [s.list_name for s in sample_students(roster.students)],
+        "notes": roster.notes,
     }
 
 
@@ -63,17 +84,11 @@ def load_nearby_roster(body: Json) -> Json:
         raise ValueError("No list.csv was found in this folder or its parent. Choose a roster CSV.")
     if path.stat().st_size > MAX_UPLOAD:
         raise ValueError("Choose a roster smaller than 1 MB.")
-    content = path.read_text(encoding="utf-8-sig")
-    return {"found": True, **roster_summary(content, NEARBY_NAME), "content": content}
+    return roster_summary(path.read_bytes(), NEARBY_NAME)
 
 
 def read_uploaded_roster(body: Json) -> Json:
-    content, filename = body.get("content"), body.get("filename", "roster.csv")
-    if not isinstance(content, str) or not isinstance(filename, str):
-        raise ValueError("Choose a CSV roster file.")
-    if len(content.encode("utf-8")) > MAX_UPLOAD:
-        raise ValueError("Choose a roster smaller than 1 MB.")
-    return roster_summary(content, filename)
+    return roster_summary(*uploaded_file(body, "CSV roster file"))
 
 
 def import_library(body: Json) -> Json:

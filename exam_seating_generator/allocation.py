@@ -1,133 +1,15 @@
-"""Reproducible seat assignment, section planning, and allocation checks."""
+"""Reproducible seat assignment, saved seats, and allocation checks."""
 
 from __future__ import annotations
 
 import hashlib
 import random
 from collections import Counter
-from dataclasses import replace
-from functools import lru_cache
+from collections.abc import Callable
 
+from .fitting import section_plan
 from .models import Assignment, Config, Room, Student, parse_seat
 from .roster import parse_csv
-
-
-def active_students(
-    config: Config, students: list[Student], check_counts: bool = True
-) -> list[Student]:
-    unknown = set(config.excluded_student_ids) - {s.student_id for s in students}
-    if unknown:
-        raise ValueError(f"Excluded ID(s) are not in the roster: {', '.join(sorted(unknown))}")
-    excluded = set(config.excluded_student_ids)
-    result = [s for s in students if s.student_id not in excluded]
-    expected = sum(r.student_count for r in config.rooms)
-    if check_counts and len(result) != expected:
-        raise ValueError(
-            f"Active roster has {len(result)} students, but room student_count values sum to {expected}."
-        )
-    return result
-
-
-def section_plan(
-    config: Config, students: list[Student], flexible: bool = False
-) -> list[tuple[str, int]]:
-    """Assign whole rooms to sections; a section may occupy several rooms.
-
-    Fixed plans respect every student_count. The editor's explicit auto-fit action
-    instead uses physical capacities and returns counts that fit the roster.
-    """
-    if any(not s.section for s in students):
-        raise ValueError(
-            "Every student needs a section when keeping sections separate. Add a section column to the roster."
-        )
-    totals = Counter(s.section for s in students)
-    names = sorted(totals)
-    sizes = tuple(totals[name] for name in names)
-    limits = [len(r.available_seats) if flexible else r.student_count for r in config.rooms]
-    order = sorted(range(len(config.rooms)), key=lambda i: (-limits[i], i))
-    for room, limit in zip(config.rooms, limits, strict=True):
-        if limit and room.section and room.section not in totals:
-            raise ValueError(f"{room.name}: section {room.section!r} is not in the active roster.")
-    visited = 0
-
-    @lru_cache(maxsize=100_000)
-    def solve(position: int, remaining: tuple[int, ...]) -> tuple[tuple[str, int], ...] | None:
-        nonlocal visited
-        visited += 1
-        if visited > 100_000:
-            raise ValueError(
-                "Section planning is too complex. Select a section for each room and try again."
-            )
-        if position == len(order):
-            return () if not any(remaining) else None
-        if sum(remaining) > sum(limits[i] for i in order[position:]):
-            return None
-        index = order[position]
-        room, limit = config.rooms[index], limits[index]
-        candidates = sorted(range(len(names)), key=lambda i: (-remaining[i], names[i]))
-        # Sections with equal remaining sizes are interchangeable unless rooms
-        # have explicit section choices.
-        seen: set[int] = set()
-        locked = any(r.section for r in config.rooms)
-        for i in candidates:
-            if room.section and room.section != names[i]:
-                continue
-            if not locked and remaining[i] in seen:
-                continue
-            seen.add(remaining[i])
-            count = min(limit, remaining[i]) if flexible else limit
-            if not count or count > remaining[i]:
-                continue
-            if config.section_policy == "keep_together" and (
-                remaining[i] != sizes[i] or count != remaining[i]
-            ):
-                continue
-            updated = list(remaining)
-            updated[i] -= count
-            rest = solve(position + 1, tuple(updated))
-            if rest is not None:
-                return ((names[i], count), *rest)
-        if flexible or not limit:
-            rest = solve(position + 1, remaining)
-            if rest is not None:
-                return ((room.section, 0), *rest)
-        return None
-
-    plan = solve(0, sizes)
-    if plan is None:
-        summary = ", ".join(f"{name}: {totals[name]}" for name in names)
-        raise ValueError(
-            f"Cannot keep sections separate with these room counts/capacities. Sections: {summary}. Adjust room counts, add rooms, or use auto-fit in the config editor."
-        )
-    result = [("", 0)] * len(config.rooms)
-    for index, value in zip(order, plan, strict=True):
-        result[index] = value
-    return result
-
-
-def suggest_rooms(config: Config, students: list[Student]) -> tuple[Room, ...]:
-    """Auto-fit counts using real capacities, without silently changing a build."""
-    students = active_students(config, students, check_counts=False)
-    if config.section_policy != "mixed":
-        return tuple(
-            replace(room, student_count=count)
-            for room, (_section, count) in zip(
-                config.rooms, section_plan(config, students, True), strict=True
-            )
-        )
-    counts = [0] * len(config.rooms)
-    capacities = [len(r.available_seats) for r in config.rooms]
-    for _ in students:
-        available = [i for i, count in enumerate(counts) if count < capacities[i]]
-        if not available:
-            raise ValueError(
-                "Not enough available seats for the roster. Add a room or enlarge a grid."
-            )
-        index = min(available, key=lambda i: (counts[i], i))
-        counts[index] += 1
-    return tuple(
-        replace(room, student_count=count) for room, count in zip(config.rooms, counts, strict=True)
-    )
 
 
 def select_seats(room: Room, rng: random.Random) -> list[str]:
@@ -206,23 +88,37 @@ def assign(config: Config, students: list[Student]) -> list[Assignment]:
     return result
 
 
+def student_finder(students: list[Student]) -> Callable[[str], Student | None]:
+    """Look up IDs, forgiving the leading zeros that spreadsheets drop."""
+    exact = {s.student_id: s for s in students}
+    totals = Counter(s.student_id.lstrip("0") for s in students)
+    shortened = {
+        s.student_id.lstrip("0"): s for s in students if totals[s.student_id.lstrip("0")] == 1
+    }
+    return lambda student_id: exact.get(student_id) or shortened.get(student_id.lstrip("0"))
+
+
 def reuse_assignments(
     config: Config, students: list[Student], saved: str, label: str = "saved assignments"
 ) -> list[Assignment]:
+    """Reprint exactly what was published, or explain what no longer matches."""
     headers, records = parse_csv(saved, label)
     if not {"student_id", "room", "seat"} <= set(headers):
         raise ValueError("Saved assignments need student_id,room,seat columns.")
-    roster = {s.student_id: s for s in students}
+    find = student_finder(students)
     result = []
     for record in records:
-        sid = record["student_id"]
-        if sid not in roster:
-            raise ValueError(f"Saved assignments contain an unknown/excluded student: {sid}")
-        student = roster[sid]
+        student = find(record["student_id"])
+        if student is None:
+            raise ValueError(
+                f"Saved assignments contain an unknown/excluded student: {record['student_id']}"
+            )
         for key in ("given_name", "surname", "section"):
             if key in headers and record[key] != getattr(student, key):
-                raise ValueError(f"Saved assignment {key} does not match the roster for {sid}.")
-        result.append(Assignment(student, record["room"], record["seat"]))
+                raise ValueError(
+                    f"Saved assignment {key} does not match the roster for {student.student_id}."
+                )
+        result.append(Assignment(student, record["room"], record["seat"].upper()))
     validate_assignments(config, students, result)
     return result
 

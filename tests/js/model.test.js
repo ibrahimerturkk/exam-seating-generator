@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { available, blankConfig, columnLabel, duplicateRoom, exportConfig, newRoom, resizeRoom, safePrefix, toggleAisle, toggleSeat, mergeRoomLibrary, selectLibraryRooms } from "../../exam_seating_generator/web/static/js/model.js";
+import { available, blankConfig, columnLabel, duplicateRoom, exportConfig, newRoom, resizeRoom, toggleAisle, toggleSeat, mergeRoomLibrary, selectLibraryRooms, fileData } from "../../exam_seating_generator/web/static/js/model.js";
 
 test("spreadsheet-style column labels include multi-letter columns", () => {
   assert.deepEqual([0, 25, 26, 51].map(columnLabel), ["A", "Z", "AA", "AZ"]);
@@ -36,10 +36,11 @@ test("duplicated rooms have unique names and independent layouts", () => {
   assert.deepEqual(room.blocked_seats, []);
   assert.equal(newRoom([newRoom(), { ...newRoom(), name: "Room 3" }]).name, "Room 4");
 });
-test("any course can be named, including Unicode-only names", () => {
-  assert.equal(safePrefix("MATH 101"), "MATH101");
-  assert.equal(safePrefix("ÖĞÜ 101"), "OGU101");
-  assert.equal(safePrefix("数学"), "Exam");
+test("files are sent as their original bytes", async () => {
+  const windows = new Uint8Array([0x44, 0x6f, 0xf0, 0x61, 0x6e]); // Doğan in Windows-1254
+  assert.equal(await fileData(new Blob([windows])), Buffer.from(windows).toString("base64"));
+  const large = new Uint8Array(20000).map((_, i) => i % 256);
+  assert.equal(await fileData(new Blob([large])), Buffer.from(large).toString("base64"));
 });
 test("new drafts are course-neutral and exports preserve explicit settings", () => {
   const draft = blankConfig();
@@ -49,7 +50,7 @@ test("new drafts are course-neutral and exports preserve explicit settings", () 
   draft.reuse_assignments_file = "saved.csv";
   draft.excluded_student_ids = ["001"];
   const exported = exportConfig(draft);
-  assert.equal(exported.filename_prefix, "BIO202");
+  assert.equal("filename_prefix" in exported, false);
   assert.equal(exported.rooms[0].section, "");
   assert.equal(draft.rooms[0].section, "1");
   assert.deepEqual(exported.excluded_student_ids, ["001"]);
@@ -75,6 +76,22 @@ test("library selection keeps exam adjustments and excludes unused rooms", () =>
 test("library selection requires at least one existing definition", () => {
   assert.throws(()=>selectLibraryRooms([],[],[]),/at least one/);
   assert.throws(()=>selectLibraryRooms([],[],["missing"]),/no longer/);
+});
+
+test("choosing library rooms never removes rooms that are not in the library", () => {
+  const custom = { ...newRoom(), name:"Lab 3", student_count:12, blocked_seats:["2B"] };
+  const library = [{ ...newRoom(), name:"Hall A" }, { ...newRoom(), name:"Hall B" }];
+  const chosen = selectLibraryRooms([library[1], custom], library, ["Hall A","Hall B"]);
+  assert.deepEqual(chosen.map(r=>r.name),["Hall B","Lab 3","Hall A"]);
+  assert.deepEqual(chosen[1],custom);
+  assert.deepEqual(selectLibraryRooms(chosen,library,[]).map(r=>r.name),["Lab 3"]);
+});
+
+test("choosing library rooms replaces only an untouched starting room", () => {
+  const library = [{ ...newRoom(), name:"Hall A" }];
+  assert.deepEqual(selectLibraryRooms([newRoom()],library,["Hall A"]).map(r=>r.name),["Hall A"]);
+  const edited = { ...newRoom(), rows:7 };
+  assert.deepEqual(selectLibraryRooms([edited],library,["Hall A"]).map(r=>r.name),["Room 1","Hall A"]);
 });
 
 test("room libraries merge by name without sharing mutable layouts", () => {

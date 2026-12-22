@@ -87,6 +87,20 @@ def test_invalid_exam_settings(tmp_path: Path, key: str, value: Any, message: st
         load(tmp_path, raw)
 
 
+@pytest.mark.parametrize(
+    ("course", "prefix"),
+    [
+        ("MATH 101", "MATH101"),
+        ("Çevre 201", "Cevre201"),
+        ("ÖĞÜ 101", "OGU101"),
+        ("ışık", "isik"),
+        ("数学", "Exam"),
+    ],
+)
+def test_filename_prefix_keeps_plain_letters(tmp_path: Path, course: str, prefix: str) -> None:
+    assert load(tmp_path, {**settings(), "course": course}).filename_prefix == prefix
+
+
 @pytest.mark.parametrize("key", ["course", "exam_title", "date", "time", "seed", "rooms"])
 def test_required_exam_settings(tmp_path: Path, key: str) -> None:
     raw = settings()

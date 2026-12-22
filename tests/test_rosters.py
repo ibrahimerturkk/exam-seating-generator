@@ -9,7 +9,13 @@ import pytest
 
 from exam_seating_generator.allocation import assign, reuse_assignments, validate_assignments
 from exam_seating_generator.models import Room, Student
-from exam_seating_generator.roster import parse_roster, read_roster, sort_key
+from exam_seating_generator.roster import (
+    load_roster,
+    parse_roster,
+    read_roster,
+    sample_students,
+    sort_key,
+)
 from tests.test_generator import config, people, saved_text
 
 
@@ -99,6 +105,78 @@ def test_malformed_rosters(tmp_path: Path, content: str, message: str) -> None:
         read_roster(path)
 
 
+TURKISH_TABLE = "Sıra No;Öğrenci No;Adı;Soyadı;Şube;E-posta;;\r\n1;00123;Işıl;Doğan;2;x@y.z;;\r\n"
+
+
+@pytest.mark.parametrize(
+    ("codec", "encoding"),
+    [
+        ("utf-8", "UTF-8"),
+        ("utf-8-sig", "UTF-8"),
+        ("utf-16", "UTF-16"),
+        ("cp1254", "Windows-1254"),
+    ],
+)
+def test_excel_encodings_and_turkish_headers(codec: str, encoding: str) -> None:
+    loaded = load_roster(TURKISH_TABLE.encode(codec), "liste.csv")
+    assert loaded.students == [Student("00123", "Işıl", "Doğan", "2")]
+    assert loaded.encoding == encoding
+    assert bool(loaded.notes) == (encoding != "UTF-8")
+
+
+def test_mac_excel_files_are_not_mistaken_for_windows_files() -> None:
+    content = "Öğrenci No;Ad;Soyad\n1;Gülçin;Özgür\n2;İpek;Güneş\n"
+    loaded = load_roster(content.encode("mac_turkish"))
+    assert loaded.encoding == "Mac Turkish"
+    assert [s.full_name for s in loaded.students] == ["Gülçin Özgür", "İpek Güneş"]
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        (b"PK\x03\x04...", "Excel workbook"),
+        (b"\xd0\xcf\x11\xe0...", "Excel workbook"),
+        (b"id\0,given_name,surname", "Cannot read the letters"),
+        ("id,given_name,surname\n1,A,Do\ufffdan".encode(), "damaged before"),
+        ("id,given_name,surname\n1,A,DoÄŸan".encode(), "probably 'A Doğan'"),
+    ],
+)
+def test_unreadable_or_damaged_files_are_refused(data: bytes, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        load_roster(data)
+
+
+def test_lost_letters_are_pointed_out() -> None:
+    loaded = load_roster(b"id,given_name,surname\n1,Ali,Do?an\n2,Ay_e,Kaya\n")
+    assert loaded.notes == [
+        "Letters may have been lost when the file was saved: Do?an, Ali; Kaya, Ay_e."
+    ]
+
+
+def test_full_name_columns_are_explained_instead_of_guessed() -> None:
+    with pytest.raises(ValueError, match=r"one column \(Adı Soyadı\)"):
+        parse_roster("Öğrenci No,Adı Soyadı\n1,Ali Kaya\n")
+
+
+def test_section_lists_split_compound_surnames_on_wide_gaps_and_note_guesses() -> None:
+    content = (
+        "ŞUBE: 1\n1\tÖrnek Baş\tCan  Deniz\t1\n2\tÖrnek Baş    Can Deniz\t2\n"
+        "3 Kaya Ali 3\n4 Örnek Baş Can 4\n"
+    )
+    loaded = load_roster(content.encode())
+    assert loaded.kind == "section_list"
+    assert loaded.students[0] == Student("1", "Can Deniz", "Örnek Baş", "1")
+    assert loaded.students[1] == Student("2", "Can Deniz", "Örnek Baş", "1")
+    assert loaded.students[2] == Student("3", "Ali", "Kaya", "1")
+    assert len(loaded.notes) == 1 and loaded.notes[0].endswith("gap: Örnek, Baş Can.")
+
+
+def test_names_to_confirm_prefer_accented_letters() -> None:
+    names = ["Ali Kaya", "Çağrı İhsan Öztürk", "Can Er", "Gül Işık", "Eda Al"]
+    students = [Student(str(i), *name.rsplit(" ", 1)) for i, name in enumerate(names)]
+    assert [s.full_name for s in sample_students(students, 2)] == [names[1], names[3]]
+
+
 def test_turkish_surname_order_and_identity_tiebreak() -> None:
     surnames = ["Z", "Ü", "U", "Ş", "S", "Ö", "O", "İ", "I", "Ğ", "G", "Ç", "C"]
     students = [Student(str(i), "Name", name) for i, name in enumerate(surnames)]
@@ -148,6 +226,19 @@ def test_assignment_validation_rejects_invalid_allocations(case: str, message: s
 def test_saved_csv_requires_headers_and_known_students(saved: str, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         reuse_assignments(config([Room("A", 2, 2, 2)]), people(2), saved)
+
+
+def test_saved_csv_survives_a_round_trip_through_a_spreadsheet() -> None:
+    cfg = config([Room("A", 2, 2, 3)])
+    students = people(3)
+    result = assign(cfg, students)
+    saved = "student_id,room,seat\n" + "".join(
+        f"{a.student.student_id.lstrip('0')},{a.room},{a.seat.lower()}\n" for a in result
+    )
+    assert set(reuse_assignments(cfg, students, saved)) == set(result)
+    twins = [Student("007", "A", "B"), Student("07", "C", "D")]
+    with pytest.raises(ValueError, match="unknown/excluded student: 7"):
+        reuse_assignments(config([Room("A", 1, 2, 2)]), twins, "id,room,seat\n7,A,1A\n")
 
 
 def test_saved_csv_section_changes_require_resolution() -> None:

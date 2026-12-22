@@ -15,12 +15,11 @@ from exam_seating_generator.web.api import (
     api_request,
     find_nearby_roster,
     generate_exam,
-    roster_summary,
 )
 from exam_seating_generator.web.downloads import DownloadStore
 from exam_seating_generator.web.library import parse_room_library, room_library, starter_library
 from exam_seating_generator.web.server import EditorServer
-from tests.test_editor import editor_settings, request, roster
+from tests.test_editor import editor_settings, request, roster, upload
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -90,21 +89,34 @@ def test_nearby_roster_detects_exact_legacy_format_without_exposing_it_on_get(
         api_request("/api/nearby-roster", {})
 
 
-def test_roster_summary_handles_tables_and_does_not_return_student_names() -> None:
-    result = roster_summary(roster())
+def test_roster_summary_shows_names_to_confirm_and_rejects_duplicates() -> None:
+    result = api_request("/api/roster", upload(roster()))
     assert result["format"] == "table" and result["students"] == 3
-    assert "Çağrı" not in json.dumps(result, ensure_ascii=False)
+    assert result["encoding"] == "UTF-8" and result["notes"] == []
+    assert result["names"][0] == "Öztürk, Çağrı"
     with pytest.raises(ValueError, match="Duplicate student ID"):
-        roster_summary(roster() + "001,Other,Person,1\n")
+        api_request("/api/roster", upload(roster() + "001,Other,Person,1\n"))
+
+
+def test_turkish_excel_roster_keeps_its_letters_from_upload_to_pdf() -> None:
+    windows = roster().replace(",", ";").replace("Çağrı", "İpek Ağça").encode("cp1254")
+    summary = api_request("/api/roster", upload(windows))
+    assert summary["encoding"] == "Windows-1254"
+    assert "İpek Ağça" in summary["notes"][0]
+    exam = generate_exam({"config": ready_config(), "roster": summary["content"]})
+    pages = PdfReader(io.BytesIO(exam.files["MATH101_Door_Lists.pdf"])).pages
+    assert "Öztürk İpek Ağça 001" in " ".join(" ".join(p.extract_text().split()) for p in pages)
 
 
 @pytest.mark.parametrize(
     ("route", "body"),
     [
         ("/api/roster", {}),
-        ("/api/roster", {"content": 1}),
-        ("/api/roster", {"content": "a", "filename": 1}),
-        ("/api/roster", {"content": "x" * (api.MAX_UPLOAD + 1)}),
+        ("/api/roster", {"data": 1, "filename": "a.csv"}),
+        ("/api/roster", {"data": "YQ==", "filename": 1}),
+        ("/api/roster", {"data": "not base64", "filename": "a.csv"}),
+        ("/api/roster", upload(b"x" * (api.MAX_UPLOAD + 1))),
+        ("/api/roster", upload(b"PK\x03\x04workbook", "students.xlsx")),
         ("/api/library/import", {}),
         ("/api/library/import", {"content": "{", "format": "json"}),
         ("/api/library/save", {}),

@@ -1,9 +1,8 @@
-"""Core data types, seat names, and text cleanup shared by every module."""
+"""Core data types and seat names shared by every module."""
 
 from __future__ import annotations
 
 import re
-import unicodedata
 from dataclasses import dataclass
 from datetime import date, time
 from functools import lru_cache
@@ -12,10 +11,6 @@ SEATING_POLICIES = ("front_first", "spread", "random")
 SECTION_POLICIES = ("mixed", "separate_rooms", "keep_together")
 PAPER_SIZES = ("auto", "A4", "A3", "A2")
 SORT_ORDERS = ("turkish", "unicode")
-
-
-def clean(value: object) -> str:
-    return unicodedata.normalize("NFC", " ".join(str(value).split()))
 
 
 def column_label(index: int) -> str:
@@ -54,6 +49,10 @@ class Student:
     @property
     def full_name(self) -> str:
         return f"{self.given_name} {self.surname}"
+
+    @property
+    def list_name(self) -> str:
+        return f"{self.surname}, {self.given_name}"
 
 
 @dataclass(frozen=True)
@@ -102,3 +101,19 @@ class Assignment:
     student: Student
     room: str
     seat: str
+
+
+def active_students(
+    config: Config, students: list[Student], check_counts: bool = True
+) -> list[Student]:
+    unknown = set(config.excluded_student_ids) - {s.student_id for s in students}
+    if unknown:
+        raise ValueError(f"Excluded ID(s) are not in the roster: {', '.join(sorted(unknown))}")
+    excluded = set(config.excluded_student_ids)
+    result = [s for s in students if s.student_id not in excluded]
+    expected = sum(r.student_count for r in config.rooms)
+    if check_counts and len(result) != expected:
+        raise ValueError(
+            f"Active roster has {len(result)} students, but room student_count values sum to {expected}."
+        )
+    return result

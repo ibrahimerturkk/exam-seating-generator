@@ -17,9 +17,9 @@ from .models import (
     SORT_ORDERS,
     Config,
     Room,
-    clean,
     parse_seat,
 )
+from .text import clean, decode_text, to_ascii
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -52,10 +52,8 @@ ROOM_SETTINGS = {
 
 
 def filename(value: str) -> str:
-    result = re.sub(r"[^A-Za-z0-9_-]", "", value)
-    if not result:
-        raise ValueError(f"Cannot make a filename from {value!r}; use letters/numbers.")
-    return result
+    """A prefix that is safe on every system: 'Çevre 201' -> 'Cevre201'."""
+    return re.sub(r"[^A-Za-z0-9_-]", "", to_ascii(value)) or "Exam"
 
 
 def integer(value: object, label: str, minimum: int = 1) -> int:
@@ -104,7 +102,7 @@ def parse_config(content: str, config_format: str) -> tuple[Config, dict[str, An
 
 
 def read_config(path: Path) -> tuple[Config, dict[str, Any]]:
-    return parse_config(path.read_text(encoding="utf-8-sig"), path.suffix)
+    return parse_config(decode_text(path.read_bytes(), path.name)[0], path.suffix)
 
 
 def validate_room_settings(item: dict[str, Any], label: str) -> None:

@@ -7,14 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from exam_seating_generator.allocation import (
-    assign,
-    reuse_assignments,
-    section_plan,
-    suggest_rooms,
-    validate_assignments,
-)
+from exam_seating_generator.allocation import assign, reuse_assignments, validate_assignments
 from exam_seating_generator.config import config_from_dict
+from exam_seating_generator.fitting import section_plan, share_rooms, suggest_rooms
 from exam_seating_generator.models import Room, Student
 from exam_seating_generator.package import build
 from tests.test_config import settings
@@ -115,6 +110,66 @@ def test_auto_fit_respects_capacities_exclusions_and_policy(policy: str) -> None
         replace(cfg, rooms=rooms), active, assign(replace(cfg, rooms=rooms), active)
     )
     assert all(room.student_count == 0 for room in cfg.rooms)
+
+
+def hall(name: str, seats: int, section: str = "") -> Room:
+    return Room(name, 1, seats, 0, section=section)
+
+
+def test_auto_fit_uses_every_room_and_fills_them_evenly() -> None:
+    three = config([Room(name, 7, 6, 0) for name in ("EE03", "EE04", "EE05")])
+    separate = replace(three, section_policy="separate_rooms")
+    assert [r.student_count for r in suggest_rooms(three, section_students(37, 44))] == [27, 27, 27]
+    counts = [r.student_count for r in suggest_rooms(separate, section_students(37, 44))]
+    assert sorted(counts) == [22, 22, 37]
+    uneven = config([hall("Large", 42), hall("Small", 20)])
+    assert [r.student_count for r in suggest_rooms(uneven, section_students(50))] == [34, 16]
+
+
+@pytest.mark.parametrize("policy", ["separate_rooms", "keep_together"])
+def test_auto_fit_finds_the_least_crowded_plan(policy: str) -> None:
+    rng = random.Random(11)
+    solved = 0
+    for _ in range(60):
+        seats = [rng.randint(4, 40) for _ in range(rng.randint(2, 5))]
+        sizes = [rng.randint(1, 40) for _ in range(rng.randint(1, 2))]
+        crowding = []
+        for owners in itertools.product(range(len(sizes) + 1), repeat=len(seats)):
+            if policy == "keep_together" and any(owners.count(i) != 1 for i in range(len(sizes))):
+                continue
+            room_for = [
+                sum(n for n, owner in zip(seats, owners, strict=True) if owner == i)
+                for i in range(len(sizes))
+            ]
+            if all(have >= need for have, need in zip(room_for, sizes, strict=True)):
+                crowding.append(max(n / have for n, have in zip(sizes, room_for, strict=True)))
+        cfg = replace(
+            config([hall(f"R{i}", n) for i, n in enumerate(seats)]), section_policy=policy
+        )
+        students = section_students(*sizes)
+        if not crowding:
+            with pytest.raises(ValueError, match="Cannot keep sections"):
+                suggest_rooms(cfg, students)
+            continue
+        solved += 1
+        chosen = share_rooms(cfg, students)
+        owned = {name: 0 for name in chosen}
+        for name, n in zip(chosen, seats, strict=True):
+            owned[name] += n
+        worst = max(size / owned[str(i)] for i, size in enumerate(sizes, 1))
+        assert worst == pytest.approx(min(crowding))
+        fitted = replace(cfg, rooms=suggest_rooms(cfg, students))
+        assert len(assign(fitted, students)) == len(students)
+    assert solved > 20
+
+
+def test_auto_fit_handles_a_large_exam_quickly() -> None:
+    rooms = [hall(f"R{i}", 20 + i) for i in range(25)]
+    cfg = replace(config(rooms), section_policy="separate_rooms")
+    students = section_students(150, 120, 90, 60, 45, 30)
+    fitted = replace(cfg, rooms=suggest_rooms(cfg, students))
+    assert max(r.student_count / r.columns for r in fitted.rooms) < 0.75
+    assert len(assign(fitted, students)) == 495
 
 
 def test_auto_fit_keeps_automatic_sections_editable_after_resizing() -> None:

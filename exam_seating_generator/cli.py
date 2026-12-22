@@ -51,6 +51,8 @@ def main(argv: list[str] | None = None) -> int:
     for room, count in result["room_counts"].items():
         print(f"  {room}: {count}")
     print(f"Files: {result['output']}")
+    for note in result["notes"]:
+        print(f"Check: {note}")
     return 0
 
 

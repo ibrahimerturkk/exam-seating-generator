@@ -14,13 +14,14 @@ from pathlib import Path
 from typing import Any
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from .allocation import active_students, assign, reuse_assignments
-from .models import Assignment, Config, Student, column_label, parse_seat
+from .allocation import assign, reuse_assignments
+from .models import Assignment, Config, Student, active_students, column_label, parse_seat
 from .pdf.drawing import register_fonts
 from .pdf.lists import door_lists
 from .pdf.seating_plan import seating_plans
 from .pdf.verify import door_entry, plan_entry, verify_room_pages
-from .roster import parse_roster, sort_key
+from .roster import load_roster, sort_key
+from .text import decode_text
 
 GENERATOR = "exam-seating-generator"
 
@@ -212,11 +213,11 @@ def build(
     overwrite: bool = False,
 ) -> dict[str, Any]:
     """Read, allocate, render, and publish one exam from files on disk."""
-    roster = roster_path.read_bytes()
-    everyone = parse_roster(roster.decode("utf-8-sig"), roster_path.name)
-    students = active_students(config, everyone)
+    roster_bytes = roster_path.read_bytes()
+    roster = load_roster(roster_bytes, roster_path.name)
+    students = active_students(config, roster.students)
     if reuse_path:
-        saved = reuse_path.read_text(encoding="utf-8-sig")
+        saved, _ = decode_text(reuse_path.read_bytes(), reuse_path.name)
         assignments = reuse_assignments(config, students, saved, reuse_path.name)
     else:
         assignments = assign(config, students)
@@ -225,10 +226,10 @@ def build(
     package = render_exam(
         config,
         raw_config,
-        everyone,
-        hashlib.sha256(roster).hexdigest(),
+        roster.students,
+        hashlib.sha256(roster_bytes).hexdigest(),
         assignments,
         reuse_path is not None,
     )
     publish(package.files, output)
-    return {**package.report, "output": str(output)}
+    return {**package.report, "output": str(output), "notes": roster.notes}
