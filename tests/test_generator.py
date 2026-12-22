@@ -11,21 +11,26 @@ from zipfile import ZipFile
 
 from pypdf import PdfReader
 
-from generate import build, geometry, register_fonts, write_assignments
-from seating import (
-    Config,
-    Room,
-    Student,
+from exam_seating_generator.allocation import (
     active_students,
     assign,
-    column_label,
-    parse_seat,
-    read_config,
-    read_roster,
     reuse_assignments,
     select_seats,
     validate_assignments,
 )
+from exam_seating_generator.config import read_config
+from exam_seating_generator.models import (
+    Assignment,
+    Config,
+    Room,
+    Student,
+    column_label,
+    parse_seat,
+)
+from exam_seating_generator.package import assignments_csv, build
+from exam_seating_generator.pdf.drawing import register_fonts
+from exam_seating_generator.pdf.seating_plan import geometry
+from exam_seating_generator.roster import read_roster
 
 
 def people(count: int) -> list[Student]:
@@ -56,6 +61,10 @@ def roster_csv(path: Path, students: list[Student]) -> None:
         writer = csv.writer(stream)
         writer.writerow(("student_id", "given_name", "surname", "section"))
         writer.writerows((s.student_id, s.given_name, s.surname, s.section) for s in students)
+
+
+def saved_text(cfg: Config, assignments: list[Assignment]) -> str:
+    return assignments_csv(cfg, assignments).decode("utf-8-sig")
 
 
 class InputTests(unittest.TestCase):
@@ -179,17 +188,15 @@ class AllocationTests(unittest.TestCase):
         cfg = config([Room("A", 3, 4, 8)])
         students = people(8)
         result = assign(cfg, students)
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "saved.csv"
-            write_assignments(path, cfg, result)
-            restored = reuse_assignments(replace(cfg, seed="irrelevant"), students, path)
-            self.assertEqual(set(result), set(restored))
-            changed = [replace(students[0], given_name="Wrong"), *students[1:]]
-            with self.assertRaisesRegex(ValueError, "does not match"):
-                reuse_assignments(cfg, changed, path)
-            broken = [result[0], replace(result[1], seat=result[0].seat), *result[2:]]
-            with self.assertRaisesRegex(ValueError, "share"):
-                validate_assignments(cfg, students, broken)
+        saved = saved_text(cfg, result)
+        restored = reuse_assignments(replace(cfg, seed="irrelevant"), students, saved)
+        self.assertEqual(set(result), set(restored))
+        changed = [replace(students[0], given_name="Wrong"), *students[1:]]
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            reuse_assignments(cfg, changed, saved)
+        broken = [result[0], replace(result[1], seat=result[0].seat), *result[2:]]
+        with self.assertRaisesRegex(ValueError, "share"):
+            validate_assignments(cfg, students, broken)
 
     def test_multiletter_columns(self) -> None:
         self.assertEqual(column_label(26), "AA")

@@ -7,19 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from generate import write_assignments
-from seating import (
-    Assignment,
-    Room,
-    Student,
-    assign,
-    parse_roster,
-    read_roster,
-    reuse_assignments,
-    sort_key,
-    validate_assignments,
-)
-from tests.test_generator import config, people
+from exam_seating_generator.allocation import assign, reuse_assignments, validate_assignments
+from exam_seating_generator.models import Room, Student
+from exam_seating_generator.roster import parse_roster, read_roster, sort_key
+from tests.test_generator import config, people, saved_text
 
 
 @pytest.mark.parametrize("delimiter", [",", ";", "\t"])
@@ -146,25 +137,22 @@ def test_assignment_validation_rejects_invalid_allocations(case: str, message: s
         validate_assignments(cfg, students, assignments)
 
 
-def test_saved_csv_requires_headers_and_known_students(tmp_path: Path) -> None:
-    cfg = config([Room("A", 2, 2, 2)])
-    path = tmp_path / "saved.csv"
-    path.write_text("student_id,room\n001,A\n")
-    with pytest.raises(ValueError, match="need student_id,room,seat"):
-        reuse_assignments(cfg, people(2), path)
-    path.write_text("student_id,room,seat\nunknown,A,1A\n")
-    with pytest.raises(ValueError, match="unknown/excluded"):
-        reuse_assignments(cfg, people(2), path)
-    path.write_text("student_id,room,seat\n00000001,A,1A\n")
-    with pytest.raises(ValueError, match="cover the roster"):
-        reuse_assignments(cfg, people(2), path)
+@pytest.mark.parametrize(
+    ("saved", "message"),
+    [
+        ("student_id,room\n001,A\n", "need student_id,room,seat"),
+        ("student_id,room,seat\nunknown,A,1A\n", "unknown/excluded"),
+        ("student_id,room,seat\n00000001,A,1A\n", "cover the roster"),
+    ],
+)
+def test_saved_csv_requires_headers_and_known_students(saved: str, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        reuse_assignments(config([Room("A", 2, 2, 2)]), people(2), saved)
 
 
-def test_saved_csv_section_changes_require_resolution(tmp_path: Path) -> None:
+def test_saved_csv_section_changes_require_resolution() -> None:
     cfg = config([Room("A", 2, 2, 2)])
     students = people(2)
-    path = tmp_path / "saved.csv"
-    assignments: list[Assignment] = assign(cfg, students)
-    write_assignments(path, cfg, assignments)
+    saved = saved_text(cfg, assign(cfg, students))
     with pytest.raises(ValueError, match="section does not match"):
-        reuse_assignments(cfg, [replace(students[0], section="2"), students[1]], path)
+        reuse_assignments(cfg, [replace(students[0], section="2"), students[1]], saved)

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { available, blankConfig, columnLabel, duplicateRoom, exportConfig, newRoom, resizeRoom, safePrefix, toggleAisle, toggleSeat, mergeRoomLibrary, selectLibraryRooms } from "../model.js";
+import { available, blankConfig, columnLabel, duplicateRoom, exportConfig, newRoom, resizeRoom, safePrefix, toggleAisle, toggleSeat, mergeRoomLibrary, selectLibraryRooms } from "../../exam_seating_generator/web/static/js/model.js";
 
 test("spreadsheet-style column labels include multi-letter columns", () => {
   assert.deepEqual([0, 25, 26, 51].map(columnLabel), ["A", "Z", "AA", "AZ"]);

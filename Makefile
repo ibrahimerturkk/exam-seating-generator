@@ -28,8 +28,8 @@ test:
 	$(RUN) python -m pytest
 
 ui-test:
-	node --check ui/app.js
-	node --test ui/tests/model.test.js
+	node --check exam_seating_generator/web/static/js/app.js
+	node --test tests/js/*.test.js
 
 ui:
 	$(RUN) python configure.py

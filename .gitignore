@@ -142,6 +142,13 @@ venv.bak/
 .mypy_cache/
 .dmypy.json
 
+# Real rosters, configs, and published seats: never commit student data
+private/
+list.csv
+
+# macOS folder settings
+.DS_Store
+
 # Reproducible outputs and local verification previews
 generated/
 tmp/

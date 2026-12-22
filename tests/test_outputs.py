@@ -1,5 +1,6 @@
 """End-to-end PDF content, pagination, bundles, and transactional publication."""
 
+import io
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -9,9 +10,19 @@ import pytest
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import Destination
 
-import generate
-from generate import build, verify_pdf_text
-from seating import Assignment, Room, assign, read_config, read_roster, reuse_assignments, sort_key
+from exam_seating_generator import package
+from exam_seating_generator.allocation import assign, reuse_assignments
+from exam_seating_generator.config import read_config
+from exam_seating_generator.models import Assignment, Room
+from exam_seating_generator.package import build
+from exam_seating_generator.pdf.verify import (
+    count_entry,
+    door_entry,
+    plan_entry,
+    searchable,
+    verify_room_pages,
+)
+from exam_seating_generator.roster import read_roster, sort_key
 from tests.test_generator import config, people, roster_csv
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -77,8 +88,10 @@ def test_approved_exam_preserves_all_81_saved_assignments(tmp_path: Path) -> Non
     assert report["assigned_students"] == report["unique_room_seats"] == 81
     assert report["room_counts"] == {"EE03": 27, "EE04": 27, "EE05": 27}
     students = read_roster(roster)
-    exported = reuse_assignments(cfg, students, tmp_path / "exam/EEE212_Assignments.csv")
-    assert set(exported) == set(reuse_assignments(cfg, students, saved))
+    exported = (tmp_path / "exam/EEE212_Assignments.csv").read_text(encoding="utf-8-sig")
+    assert set(reuse_assignments(cfg, students, exported)) == set(
+        reuse_assignments(cfg, students, saved.read_text(encoding="utf-8-sig"))
+    )
 
 
 def test_pdf_verifier_rejects_wrong_seat_wrong_room_missing_or_duplicate_entries(
@@ -90,27 +103,38 @@ def test_pdf_verifier_rejects_wrong_seat_wrong_room_missing_or_duplicate_entries
     roster_csv(roster, students)
     build(cfg, {}, roster, tmp_path / "exam")
     assignments = assign(cfg, students)
-    seat_pdf = tmp_path / "exam/EEE212_Seating_Plans.pdf"
-    door_pdf = tmp_path / "exam/EEE212_Door_Lists.pdf"
     wrong = [replace(assignments[0], seat="99Z"), assignments[1]]
-    for path, counts in ((seat_pdf, None), (door_pdf, [1])):
+    for name, entry, counts in (
+        ("EEE212_Seating_Plans.pdf", plan_entry, None),
+        ("EEE212_Door_Lists.pdf", door_entry, [1]),
+    ):
+        pdf = (tmp_path / "exam" / name).read_bytes()
+        verify_room_pages(pdf, name, cfg.rooms, [assignments], entry, counts)
         with pytest.raises(ValueError, match="PDF text check failed"):
-            verify_pdf_text(path, [wrong], cfg.rooms, counts)
+            verify_room_pages(pdf, name, cfg.rooms, [wrong], entry, counts)
         writer = PdfWriter()
-        original_page = PdfReader(path).pages[0]
+        original_page = PdfReader(io.BytesIO(pdf)).pages[0]
         writer.add_page(original_page)
         writer.pages[0].merge_page(original_page)
-        duplicate = tmp_path / f"duplicate-{path.name}"
+        duplicate = io.BytesIO()
         writer.write(duplicate)
         with pytest.raises(ValueError, match="PDF text check failed"):
-            verify_pdf_text(duplicate, [assignments], cfg.rooms, counts)
+            verify_room_pages(duplicate.getvalue(), name, cfg.rooms, [assignments], entry, counts)
         with pytest.raises(ValueError, match="Missing room heading"):
-            verify_pdf_text(path, [assignments], (replace(cfg.rooms[0], name="Wrong"),), counts)
+            wrong_room = (replace(cfg.rooms[0], name="Wrong"),)
+            verify_room_pages(pdf, name, wrong_room, [assignments], entry, counts)
         with pytest.raises(ValueError, match="page count"):
-            verify_pdf_text(path, [assignments], cfg.rooms, [2])
+            verify_room_pages(pdf, name, cfg.rooms, [assignments], entry, [2])
         missing = [Assignment(replace(students[0], student_id="missing"), "A", "1A")]
         with pytest.raises(ValueError, match="PDF text check failed"):
-            verify_pdf_text(path, [missing], cfg.rooms, counts)
+            verify_room_pages(pdf, name, cfg.rooms, [missing], entry, counts)
+
+
+def test_pdf_verifier_counts_adjacent_repeats_of_the_same_entry() -> None:
+    entry = "1A 00000001 Çağrı İhsan Öztürk"
+    assert count_entry(searchable(f"EE03 {entry} Signature:"), entry) == 1
+    assert count_entry(searchable(f"{entry} {entry}"), entry) == 2
+    assert count_entry(searchable(f"1{entry} {entry}2"), entry) == 0
 
 
 def test_failed_pdf_generation_leaves_previous_output_intact(
@@ -126,7 +150,7 @@ def test_failed_pdf_generation_leaves_previous_output_intact(
     def fail(*args: object, **kwargs: object) -> None:
         raise ValueError("Simulated PDF failure")
 
-    monkeypatch.setattr(generate, "verify_pdf_text", fail)
+    monkeypatch.setattr(package, "verify_room_pages", fail)
     with pytest.raises(ValueError, match="Simulated PDF failure"):
         build(cfg, {}, roster, output, overwrite=True)
     assert original == {p.name: p.read_bytes() for p in output.iterdir()}

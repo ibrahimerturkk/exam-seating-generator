@@ -9,18 +9,17 @@ from zipfile import ZipFile
 import pytest
 from pypdf import PdfReader
 
-import editor_workflow as workflow
-from configure import EditorServer
-from editor_workflow import (
-    DownloadStore,
-    GeneratedExam,
+from exam_seating_generator.package import ExamPackage
+from exam_seating_generator.web import api, downloads, library
+from exam_seating_generator.web.api import (
+    api_request,
+    find_nearby_roster,
     generate_exam,
-    nearby_roster,
-    parse_room_library,
-    room_library,
     roster_summary,
-    workflow_action,
 )
+from exam_seating_generator.web.downloads import DownloadStore
+from exam_seating_generator.web.library import parse_room_library, room_library, starter_library
+from exam_seating_generator.web.server import EditorServer
 from tests.test_editor import editor_settings, request, roster
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,14 +34,14 @@ def ready_config() -> dict[str, Any]:
 
 
 def test_libraries_import_templates_and_full_configs_without_exam_data() -> None:
-    library = parse_room_library((ROOT / "examples/rooms.toml").read_text(), "toml")
-    assert [r["name"] for r in library["rooms"]] == ["EE03", "EE04", "EE05"]
-    assert all("student_count" not in r and "section" not in r for r in library["rooms"])
-    assert library["rooms"][0]["aisles_after"] == [2, 4]
-    restored = parse_room_library(json.dumps(library), "json")
-    assert restored == library
+    starter = starter_library()
+    assert [r["name"] for r in starter["rooms"]] == ["EE03", "EE04", "EE05"]
+    assert all("student_count" not in r and "section" not in r for r in starter["rooms"])
+    assert starter["rooms"][0]["aisles_after"] == [2, 4]
+    restored = parse_room_library(json.dumps(starter), "json")
+    assert restored == starter
     exam = parse_room_library((ROOT / "examples/current_exam.toml").read_text(), "toml")
-    assert exam == library
+    assert exam == starter
     raw = editor_settings()
     raw["rooms"][0]["blocked_seats"] = ["1A"]
     raw["rooms"][0]["section"] = "1"
@@ -74,21 +73,21 @@ def test_nearby_roster_detects_exact_legacy_format_without_exposing_it_on_get(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "list.csv"
-    monkeypatch.setattr(workflow, "NEARBY_ROSTER", path)
-    assert nearby_roster() == {"found": False, "filename": "list.csv"}
+    monkeypatch.setattr(api, "nearby_paths", lambda: [path])
+    assert find_nearby_roster() == {"found": False, "filename": "list.csv"}
     with pytest.raises(ValueError, match="No list.csv"):
-        nearby_roster(load=True)
+        api_request("/api/nearby-roster", {})
     content = "\ufeff\r\nSection: 1\r\n1\tÖztürk\tÇağrı İhsan\t00000001\r\n2\tÖrnekbaş    Can Deniz\t00000002\r\n\r\nSection: 2\r\n1\tGüz\tİpek Tuna\t00000003 \t\r\n"
     path.write_bytes(content.encode("utf-8"))
-    assert "content" not in nearby_roster()
-    result = workflow_action("/api/nearby-roster", {"path": "/unrelated/private/file"})
+    assert "content" not in find_nearby_roster()
+    result = api_request("/api/nearby-roster", {"path": "/unrelated/private/file"})
     assert result["students"] == 3
     assert result["sections"] == {"1": 2, "2": 1}
     assert result["format"] == "section_list"
     assert "Çağrı İhsan" in result["content"]
-    path.write_bytes(b"x" * (workflow.MAX_UPLOAD + 1))
+    path.write_bytes(b"x" * (api.MAX_UPLOAD + 1))
     with pytest.raises(ValueError, match="smaller than 1 MB"):
-        nearby_roster(load=True)
+        api_request("/api/nearby-roster", {})
 
 
 def test_roster_summary_handles_tables_and_does_not_return_student_names() -> None:
@@ -105,7 +104,7 @@ def test_roster_summary_handles_tables_and_does_not_return_student_names() -> No
         ("/api/roster", {}),
         ("/api/roster", {"content": 1}),
         ("/api/roster", {"content": "a", "filename": 1}),
-        ("/api/roster", {"content": "x" * (workflow.MAX_UPLOAD + 1)}),
+        ("/api/roster", {"content": "x" * (api.MAX_UPLOAD + 1)}),
         ("/api/library/import", {}),
         ("/api/library/import", {"content": "{", "format": "json"}),
         ("/api/library/save", {}),
@@ -114,7 +113,7 @@ def test_roster_summary_handles_tables_and_does_not_return_student_names() -> No
 )
 def test_bad_workflow_requests_are_actionable(route: str, body: dict[str, Any]) -> None:
     with pytest.raises(ValueError):
-        workflow_action(route, body)
+        api_request(route, body)
 
 
 def test_web_generation_produces_real_verified_files_and_preserves_saved_seats() -> None:
@@ -168,9 +167,9 @@ def test_downloads_expire_are_bounded_and_do_not_allow_arbitrary_files(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     now = [1.0]
-    monkeypatch.setattr(workflow.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(downloads.time, "monotonic", lambda: now[0])
     store = DownloadStore()
-    exam = GeneratedExam({"result": "PASS"}, {"exam.pdf": b"%PDF-test"})
+    exam = ExamPackage({"result": "PASS"}, {"exam.pdf": b"%PDF-test"})
     first = store.add(exam)["files"][0]["url"].split("/")[2]
     assert store.get(first, "exam.pdf") == (b"%PDF-test", "application/pdf")
     assert store.get(first, "../secret") is None
@@ -188,7 +187,7 @@ def test_generation_downloads_and_workflow_routes_over_http(
 ) -> None:
     path = tmp_path / "list.csv"
     path.write_text(roster())
-    monkeypatch.setattr(workflow, "NEARBY_ROSTER", path)
+    monkeypatch.setattr(api, "nearby_paths", lambda: [path])
     assert request(editor_server, "GET", "/api/library")[0] == 200
     assert "content" not in json.loads(request(editor_server, "GET", "/api/nearby-roster")[2])
     status, _, payload = request(editor_server, "POST", "/api/nearby-roster", "{}")
@@ -223,6 +222,6 @@ def test_generation_downloads_and_workflow_routes_over_http(
 def test_library_load_error_is_an_api_error(
     editor_server: EditorServer, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(workflow, "DEFAULT_LIBRARY", tmp_path / "missing.toml")
+    monkeypatch.setattr(library, "STARTER_ROOMS", tmp_path / "missing.toml")
     status, _, body = request(editor_server, "GET", "/api/library")
     assert status == 400 and "error" in json.loads(body)

@@ -9,9 +9,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-import configure
-from configure import EditorHandler, api_request, main
-from seating import config_from_dict, parse_config
+from exam_seating_generator.config import config_from_dict, parse_config
+from exam_seating_generator.web import server as web_server
+from exam_seating_generator.web.api import api_request
+from exam_seating_generator.web.server import EditorHandler, main
 from tests.test_config import settings
 
 
@@ -107,11 +108,11 @@ def request(
 def test_http_assets_and_api_work_without_exposing_repo_files(
     editor_server: ThreadingHTTPServer,
 ) -> None:
-    for route in ("/", "/app.js", "/model.js", "/styles.css"):
+    for route in ("/", "/js/app.js", "/js/model.js", "/styles.css"):
         status, headers, body = request(editor_server, "GET", route)
         assert status == 200 and body
         assert headers["X-Content-Type-Options"] == "nosniff"
-    for route in ("/seating.py", "/../examples/current_roster.csv", "/examples/current_roster.csv"):
+    for route in ("/api.py", "/../api.py", "/js/../../api.py", "/examples/current_roster.csv"):
         assert request(editor_server, "GET", route)[0] == 404
     status, _, body = request(
         editor_server, "POST", "/api/check", json.dumps({"config": editor_settings()})
@@ -147,8 +148,8 @@ def test_launcher_and_clean_shutdown(monkeypatch: pytest.MonkeyPatch, no_browser
     server.serve_forever.side_effect = KeyboardInterrupt
     factory = MagicMock(return_value=server)
     opener = MagicMock()
-    monkeypatch.setattr(configure, "EditorServer", factory)
-    monkeypatch.setattr(configure.webbrowser, "open", opener)
+    monkeypatch.setattr(web_server, "EditorServer", factory)
+    monkeypatch.setattr(web_server.webbrowser, "open", opener)
     assert main(["--no-browser"] if no_browser else []) == 0
     factory.assert_called_once_with(("127.0.0.1", 8765), EditorHandler)
     assert opener.call_count == (0 if no_browser else 1)
@@ -159,7 +160,7 @@ def test_launcher_port_errors_are_actionable(
 ) -> None:
     with pytest.raises(SystemExit):
         main(["--port", "70000"])
-    monkeypatch.setattr(configure, "EditorServer", MagicMock(side_effect=OSError("in use")))
+    monkeypatch.setattr(web_server, "EditorServer", MagicMock(side_effect=OSError("in use")))
     with pytest.raises(SystemExit):
         main(["--no-browser"])
     assert "Try another --port" in capsys.readouterr().err

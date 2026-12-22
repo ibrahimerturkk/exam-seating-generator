@@ -7,7 +7,7 @@ No Codex, Excel installation, or operating-system-specific fonts are required.
 
 ## Setup
 
-Use Python 3.10, 3.11, or 3.12. Run these commands inside this folder:
+Use Python 3.10 or newer. Run these commands inside this folder:
 
 ```sh
 python3 -m venv .venv
@@ -67,7 +67,7 @@ stopping the editor clears them. It does not expose arbitrary local files.
 
 ### Reusable room definitions
 
-The starter library in `examples/rooms.toml` defines EE03, EE04, and EE05 as
+The starter library in `exam_seating_generator/web/starter_rooms.toml` defines EE03, EE04, and EE05 as
 physical layouts, independent of any course or roster. **Choose from room
 library** lets you select a subset. Existing adjustments are preserved for
 matching room names; newly selected rooms start with zero students.
@@ -343,12 +343,12 @@ uv run --locked ruff format --check .
 uv run --locked ruff check .
 uv run --locked mypy
 uv run --locked python -m pytest
-node --check ui/app.js
-node --test ui/tests/model.test.js
+node --check exam_seating_generator/web/static/js/app.js
+node --test tests/js/model.test.js
 ```
 
 `make init` also installs the pre-commit and conventional commit-message hooks.
-GitHub Actions runs tests on Python 3.10, 3.11, and 3.12 for pushes to `main`
+GitHub Actions runs tests on Python 3.10 to 3.15 for pushes to `main`
 and pull requests, and runs lint/types and UI tests on 3.12. `uv run --locked tox` runs the
 same supported Python versions locally when those interpreters are installed.
 
@@ -367,5 +367,5 @@ downloads, room-library round trips, and nearby-file detection.
 PDFs use ReportLab's [canvas API](https://docs.reportlab.com/reportlab/userguide/ch2_graphics/)
 and [embedded TrueType fonts](https://docs.reportlab.com/reportlab/userguide/ch3_fonts/).
 The bundled Noto Sans fonts support the Turkish characters in this roster.
-Their redistribution license is in `fonts/OFL.txt`; font upstream:
+Their redistribution license is in `exam_seating_generator/fonts/OFL.txt`; font upstream:
 <https://github.com/notofonts/noto-fonts>.

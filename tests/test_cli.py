@@ -5,8 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from generate import main
-from seating import assign, read_config, read_roster, reuse_assignments
+from exam_seating_generator.allocation import assign, reuse_assignments
+from exam_seating_generator.cli import main
+from exam_seating_generator.config import read_config
+from exam_seating_generator.roster import read_roster
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,7 +30,8 @@ def test_cli_fresh_and_reuse_overrides(tmp_path: Path) -> None:
     students = read_roster(ROOT / "examples/current_roster.csv")
     assert main(["--config", str(path), "--output", str(tmp_path / "fresh"), "--fresh"]) == 0
     fresh = tmp_path / "fresh/EEE212_Assignments.csv"
-    assert set(reuse_assignments(cfg, students, fresh)) == set(assign(cfg, students))
+    saved = fresh.read_text(encoding="utf-8-sig")
+    assert set(reuse_assignments(cfg, students, saved)) == set(assign(cfg, students))
     manifest = json.loads((tmp_path / "fresh/manifest.json").read_text())
     assert manifest["reused_assignments"] is False
     assert (

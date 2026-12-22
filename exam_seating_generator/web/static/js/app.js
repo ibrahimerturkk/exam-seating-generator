@@ -1,5 +1,5 @@
 import { available, blankConfig, columnLabel, duplicateRoom, exportConfig, newRoom,
-  resizeRoom, safePrefix, toggleAisle, toggleSeat, mergeRoomLibrary, selectLibraryRooms } from "/model.js";
+  resizeRoom, safePrefix, toggleAisle, toggleSeat, mergeRoomLibrary, selectLibraryRooms } from "./model.js";
 
 const $ = id => document.getElementById(id);
 const storageKey = "exam-room-planner-v1";

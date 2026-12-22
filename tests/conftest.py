@@ -3,7 +3,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from configure import EditorHandler, EditorServer
+from exam_seating_generator.web.server import EditorHandler, EditorServer
 
 
 @pytest.fixture
