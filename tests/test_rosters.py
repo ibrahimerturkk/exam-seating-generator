@@ -247,3 +247,11 @@ def test_saved_csv_section_changes_require_resolution() -> None:
     saved = saved_text(cfg, assign(cfg, students))
     with pytest.raises(ValueError, match="section does not match"):
         reprint(cfg, [replace(students[0], section="2"), students[1]], saved)
+
+
+def test_examples_hold_only_made_up_students() -> None:
+    """Every made-up ID starts with 0000 or 9000, so that a real class list stands out."""
+    for path in (Path(__file__).parents[1] / "examples").glob("*.csv"):
+        # A count, because a failing test must not print the names it found.
+        real = sum(not s.student_id.startswith(("0000", "9000")) for s in read_roster(path))
+        assert real == 0, f"{path.name} may list real students. Keep those files in private/."

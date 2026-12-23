@@ -142,9 +142,16 @@ venv.bak/
 .mypy_cache/
 .dmypy.json
 
-# Real rosters, configs, and published seats: never commit student data
+# Never commit student data. Real exams belong in private/, and the only tables
+# in this repository are the made-up examples.
 private/
-list.csv
+*.csv
+*.tsv
+*.xls
+*.xlsx
+*.pdf
+*.zip
+!examples/*.csv
 
 # macOS folder settings
 .DS_Store
