@@ -61,9 +61,9 @@ def room_library(raw: Any) -> dict[str, Any]:
     }
 
 
-def parse_room_library(content: str, config_format: str) -> dict[str, Any]:
-    return room_library(load_settings(content, config_format))
+def parse_room_library(content: str, name: str) -> dict[str, Any]:
+    return room_library(load_settings(content, name))
 
 
 def starter_library() -> dict[str, Any]:
-    return parse_room_library(STARTER_ROOMS.read_text(encoding="utf-8"), "toml")
+    return parse_room_library(STARTER_ROOMS.read_text(encoding="utf-8"), STARTER_ROOMS.name)

@@ -108,7 +108,7 @@ class InputTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "students.csv"
             roster_csv(path, [people(1)[0], Student("00000001", "Different", "Person")])
-            with self.assertRaisesRegex(ValueError, "Duplicate student ID"):
+            with self.assertRaisesRegex(ValueError, "student ID 00000001 more than once"):
                 read_roster(path)
 
     def test_exclusions_and_total_must_reconcile(self) -> None:
@@ -116,7 +116,7 @@ class InputTests(unittest.TestCase):
         self.assertEqual(len(active_students(cfg, people(3))), 2)
         with self.assertRaisesRegex(ValueError, "sum to"):
             active_students(replace(cfg, excluded_student_ids=()), people(3))
-        with self.assertRaisesRegex(ValueError, "not in the roster"):
+        with self.assertRaisesRegex(ValueError, "not in the student list: unknown"):
             active_students(replace(cfg, excluded_student_ids=("unknown",)), people(3))
 
     def test_configuration_capacity_and_invalid_seat(self) -> None:

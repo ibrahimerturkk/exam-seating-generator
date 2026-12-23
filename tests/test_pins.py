@@ -84,9 +84,12 @@ def test_two_pins_exchange_two_students_and_survive_a_new_seed() -> None:
 def test_impossible_pins_are_explained() -> None:
     before = seated(exam())
     student = in_room(before, "A")[0]
-    with pytest.raises(ValueError, match="Pinned student unknown is not in the active roster"):
+    with pytest.raises(ValueError, match="Pinned student unknown is not taking this exam"):
         seated(pin(exam(), ("unknown", "A", "1A")))
-    with pytest.raises(ValueError, match="Empty has no student who could trade places"):
+    with pytest.raises(
+        ValueError,
+        match=r"Empty has no student who could trade places with Surname\d+, Student\d+ \(",
+    ):
         seated(pin(exam(), (student, "Empty", "1A")))
     rooms = [Room("A", 3, 4, 7), Room("B", 3, 4, 5)]
     cfg = replace(config(rooms), section_policy="separate_rooms")
@@ -152,8 +155,8 @@ def test_new_settings_survive_saving_and_loading() -> None:
         pin(exam(), ("00000001", "A", "3D"), ("00000002", "B", "1A")), posted_ids="masked"
     )
     compact = compact_config(config_to_dict(cfg, {}))
-    assert parse_config(config_to_toml(compact), "toml")[0] == cfg
-    assert parse_config(json.dumps(compact), "json")[0] == cfg
+    assert parse_config(config_to_toml(compact), "exam.toml")[0] == cfg
+    assert parse_config(json.dumps(compact), "exam.json")[0] == cfg
     assert "pinned_seats" not in config_to_dict(exam(), {})
     with pytest.raises(ValueError, match="posted_ids must be full or masked"):
         config_from_dict({**settings(), "posted_ids": "hidden"})

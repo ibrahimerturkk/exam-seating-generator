@@ -124,7 +124,9 @@ def active_students(
 ) -> list[Student]:
     unknown = set(config.excluded_student_ids) - {s.student_id for s in students}
     if unknown:
-        raise ValueError(f"Excluded ID(s) are not in the roster: {', '.join(sorted(unknown))}")
+        raise ValueError(
+            f"Excluded student IDs are not in the student list: {', '.join(sorted(unknown))}."
+        )
     excluded = set(config.excluded_student_ids)
     result = [s for s in students if s.student_id not in excluded]
     expected = sum(r.student_count for r in config.rooms)

@@ -34,6 +34,8 @@ def decode_text(data: bytes, label: str) -> tuple[str, str]:
     other than UTF-8 is reported so that someone can look at the names.
     """
     if data.startswith(WORKBOOK_MARKS):
+        if label.lower().endswith(".zip"):
+            raise ValueError(f"{label} is a ZIP archive. Unpack it and choose the file inside.")
         raise ValueError(
             f"{label} is an Excel workbook. In Excel, save it as 'CSV UTF-8' and choose that file."
         )

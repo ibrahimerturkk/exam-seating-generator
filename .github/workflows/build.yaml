@@ -26,6 +26,11 @@ jobs:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
       - run: uv sync --locked
+      - if: matrix.python-version == '3.12'
+        name: Test the editor in a real browser
+        run: |
+          uv run --locked playwright install --with-deps --only-shell chromium
+          echo "REQUIRE_BROWSER=1" >> "$GITHUB_ENV"
       - run: uv run --locked python -m pytest --junitxml=test-results.xml
       - if: matrix.python-version == '3.12'
         run: make lint type ui-test

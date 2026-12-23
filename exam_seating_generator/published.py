@@ -76,7 +76,10 @@ def student_finder(students: list[Student]) -> Callable[[str], Student | None]:
 def parse_published(content: str, label: str = "saved assignments") -> PublishedSeats:
     headers, records = parse_csv(content, label)
     if not {"student_id", "room", "seat"} <= set(headers):
-        raise ValueError("Saved assignments need student_id,room,seat columns.")
+        raise ValueError(
+            f"{label} has no student_id, room, and seat columns. Choose the Assignments CSV "
+            "from an exam package."
+        )
     seats = [
         Assignment(
             Student(
@@ -168,8 +171,8 @@ def update(config: Config, students: list[Student], published: PublishedSeats) -
             seated.append(replace(old, student=student))
     if not published.seats or matched * 2 < len(published.seats):
         raise ValueError(
-            f"Only {matched} of {len(published.seats)} published seats belong to this roster. "
-            "Check that you chose the right roster and assignments file."
+            f"Only {matched} of {len(published.seats)} published seats belong to this student list. "
+            "Check that you chose the right student list and the right Assignments CSV."
         )
     separate = config.section_policy != "mixed"
     owners = section_rooms(config, seated) if separate else {}

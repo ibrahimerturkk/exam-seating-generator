@@ -11,6 +11,7 @@ from exam_seating_generator.cli import main
 from exam_seating_generator.config import config_to_dict, config_to_toml
 from exam_seating_generator.models import Assignment, Config, Room, Student
 from exam_seating_generator.package import build
+from exam_seating_generator.published import parse_published
 from tests.test_generator import config, people, roster_csv, saved_text
 from tests.test_sections import section_students
 
@@ -116,7 +117,7 @@ def test_no_free_seat_and_wrong_files_are_explained() -> None:
     with pytest.raises(ValueError, match=r"no free seat for Student5 Surname5 \(00000005\)"):
         update(cfg, students, saved)
     strangers = [replace(s, student_id=f"9{s.student_id}") for s in students[1:4]]
-    with pytest.raises(ValueError, match="Only 1 of 4 published seats belong to this roster"):
+    with pytest.raises(ValueError, match="Only 1 of 4 published seats belong to this student list"):
         update(cfg, [students[0], *strangers], saved)
     with pytest.raises(ValueError, match="Only 0 of 0"):
         update(cfg, students[:4], "student_id,room,seat\n")
@@ -129,11 +130,9 @@ def test_no_free_seat_and_wrong_files_are_explained() -> None:
         ("00000001,A,1A\n00000002,A,1a\n", "two students share the same room and seat"),
     ],
 )
-@pytest.mark.parametrize("strict", [True, False])
-def test_contradictory_saved_files_are_refused(rows: str, message: str, strict: bool) -> None:
-    cfg = config([Room("A", 2, 2, 2)])
+def test_contradictory_saved_files_are_refused(rows: str, message: str) -> None:
     with pytest.raises(ValueError, match=f"seats.csv: {message}"):
-        allocate(cfg, people(2), f"student_id,room,seat\n{rows}", strict, "seats.csv")
+        parse_published(f"student_id,room,seat\n{rows}", "seats.csv")
 
 
 @pytest.mark.parametrize("policy", ["separate_rooms", "keep_together"])
@@ -195,8 +194,12 @@ def test_an_update_is_reported_in_the_package(tmp_path: Path) -> None:
     roster, saved = tmp_path / "roster.csv", tmp_path / "published.csv"
     roster_csv(roster, students)
     saved.write_text(saved_text(cfg, assign(cfg, students[:8])), encoding="utf-8")
-    with pytest.raises(ValueError, match="sum to 8"):
+    with pytest.raises(ValueError, match="sum to 8.\nIf the student list .* --update-assignments"):
         build(cfg, {}, roster, tmp_path / "exam", saved)
+    with pytest.raises(
+        ValueError, match="^roster.csv has no student_id, room, and seat .*package.$"
+    ):
+        build(cfg, {}, roster, tmp_path / "exam", roster)
     report = build(cfg, {}, roster, tmp_path / "exam", saved, update=True)
     assert report["published_seats"]["kept"] == 8
     assert report["published_seats"]["added"][0]["student_id"] == "00000009"

@@ -8,9 +8,17 @@ from collections import Counter
 from dataclasses import dataclass, replace
 
 from .fitting import section_plan
-from .models import Assignment, Config, Pin, Student, active_students, parse_seat
+from .models import Assignment, Config, Pin, Room, Student, active_students, parse_seat
 from .published import SeatChanges, compare, parse_published, restore, update
 from .seats import select_seats
+
+
+class PinError(ValueError):
+    """One pinned seat that cannot be honoured, so that the editor can offer to remove it."""
+
+    def __init__(self, pin: Pin, message: str) -> None:
+        super().__init__(message)
+        self.pin = pin
 
 
 @dataclass(frozen=True)
@@ -28,7 +36,6 @@ def allocate(
     everyone: list[Student],
     published: str | None = None,
     keep_strictly: bool = True,
-    label: str = "saved assignments",
 ) -> Allocation:
     """Seat the active students.
 
@@ -36,7 +43,7 @@ def allocate(
     everyone who still has a usable seat. Then the room counts follow from the seats
     instead of the other way around. Pinned seats apply last and always win.
     """
-    saved = None if published is None else parse_published(published, label)
+    saved = None if published is None else parse_published(published)
     fixed_counts = saved is None or keep_strictly
     students = active_students(config, everyone, check_counts=fixed_counts)
     if saved is None:
@@ -61,6 +68,12 @@ def recount(config: Config, assignments: list[Assignment]) -> Config:
     return replace(config, rooms=rooms)
 
 
+def planned_seats(config: Config, room: Room) -> list[str]:
+    """The seats that the seed fills in this room, whoever will sit there."""
+    seed = hashlib.sha256(f"{config.seed}:seats:{room.name}".encode()).hexdigest()
+    return select_seats(room, random.Random(seed))
+
+
 def assign(config: Config, students: list[Student]) -> list[Assignment]:
     """Allocate from the seed alone. The same input always gives the same seats."""
     students = sorted(students, key=lambda s: s.student_id)
@@ -72,8 +85,7 @@ def assign(config: Config, students: list[Student]) -> list[Assignment]:
     result: list[Assignment] = []
     offset = 0
     for index, room in enumerate(config.rooms):
-        seed = hashlib.sha256(f"{config.seed}:seats:{room.name}".encode()).hexdigest()
-        seats = select_seats(room, random.Random(seed))
+        seats = planned_seats(config, room)
         if config.section_policy != "mixed":
             name, count = plan[index]
             people = section_groups.get(name, [])[:count]
@@ -97,6 +109,9 @@ def apply_pins(
     places = {a.student.student_id: a.place for a in assignments}
     pinned = {pin.student_id for pin in config.pinned_seats}
 
+    def name(pin: Pin) -> str:
+        return f"{people[pin.student_id].list_name} ({pin.student_id})"
+
     def trade_partner(pin: Pin) -> str | None:
         """Whoever has to give up a place so that the room counts stay the same."""
         target = (pin.room, pin.seat)
@@ -107,24 +122,26 @@ def apply_pins(
             return None  # The seat is free, and leaving the old one changes no count.
         others = [i for i, (room, _) in places.items() if room == pin.room and i not in pinned]
         if not others:
-            raise ValueError(
-                f"{pin.room} has no student who could trade places with {pin.student_id}. "
-                "Plan more students in that room, or pin another seat."
+            raise PinError(
+                pin,
+                f"{pin.room} has no student who could trade places with {name(pin)}. "
+                "Plan more students in that room, or pin another seat.",
             )
         return max(others, key=lambda i: parse_seat(places[i][1]))
 
     for pin in config.pinned_seats:
         if pin.student_id not in people:
-            raise ValueError(
-                f"Pinned student {pin.student_id} is not in the active roster. Remove that pin."
+            raise PinError(
+                pin,
+                f"Pinned student {pin.student_id} is not taking this exam. Remove that pin.",
             )
         partner, old = trade_partner(pin), places[pin.student_id]
         if config.section_policy != "mixed":
             sections = {people[i].section for i, (room, _) in places.items() if room == pin.room}
             if sections - {people[pin.student_id].section}:
-                raise ValueError(
-                    f"Student {pin.student_id} is pinned to {pin.room}, "
-                    "but another section uses that room."
+                raise PinError(
+                    pin,
+                    f"{name(pin)} is pinned to {pin.room}, but another section uses that room.",
                 )
         if partner is not None:
             places[partner] = old

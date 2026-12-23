@@ -33,6 +33,10 @@ from .roster import load_roster, sort_key
 from .text import decode_text
 
 GENERATOR = "exam-seating-generator"
+CHANGED_HINT = (
+    "If the student list or a room changed after you published these seats, use "
+    "--update-assignments to keep everyone else where they are."
+)
 
 
 @dataclass(frozen=True)
@@ -241,9 +245,16 @@ def build(
     """Read, allocate, render, and publish one exam from files on disk."""
     roster_bytes = roster_path.read_bytes()
     roster = load_roster(roster_bytes, roster_path.name)
-    saved = decode_text(saved_path.read_bytes(), saved_path.name)[0] if saved_path else None
-    label = saved_path.name if saved_path else ""
-    allocation = allocate(config, roster.students, saved, not update, label)
+    saved = None
+    if saved_path is not None:
+        saved = decode_text(saved_path.read_bytes(), saved_path.name)[0]
+        parse_published(saved, saved_path.name)  # Name the file if it is the wrong one.
+    try:
+        allocation = allocate(config, roster.students, saved, keep_strictly=not update)
+    except ValueError as error:
+        if saved is None or update:
+            raise
+        raise ValueError(f"{error}\n{CHANGED_HINT}") from None
     output = output.resolve()
     check_destination(output, overwrite)
     checksum = hashlib.sha256(roster_bytes).hexdigest()

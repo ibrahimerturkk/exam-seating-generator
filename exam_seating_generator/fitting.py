@@ -146,13 +146,15 @@ def section_plan(
     if any(not s.section for s in students):
         raise ValueError(
             "Every student needs a section when keeping sections separate. "
-            "Add a section column to the roster."
+            "Add a section column to the student list."
         )
     totals = Counter(s.section for s in students)
     limits = capacities(config) if flexible else [room.student_count for room in config.rooms]
     for room, limit in zip(config.rooms, limits, strict=True):
         if limit and room.section and room.section not in totals:
-            raise ValueError(f"{room.name}: section {room.section!r} is not in the active roster.")
+            raise ValueError(
+                f"{room.name} is set to section {room.section}, but no student is in that section."
+            )
     try:
         plan = match_sections(config, totals, limits, flexible)
     except TooComplexError:
@@ -162,10 +164,15 @@ def section_plan(
         if plan is None:
             raise
     if plan is None:
-        summary = ", ".join(f"{name}: {totals[name]}" for name in sorted(totals))
+        sizes = ", ".join(f"section {name}: {totals[name]}" for name in sorted(totals))
+        if flexible:
+            raise ValueError(
+                f"Cannot keep sections separate in these rooms ({sizes}). "
+                "Add a room, unblock seats, or allow mixed sections."
+            )
         raise ValueError(
-            "Cannot keep sections separate with these room counts/capacities. "
-            f"Sections: {summary}. Adjust room counts, add rooms, or use auto-fit in the editor."
+            f"Cannot keep sections separate with these room counts ({sizes}). "
+            "Change the counts, or let the editor fit the students to the rooms."
         )
     return plan
 
@@ -236,8 +243,8 @@ def suggest_rooms(config: Config, students: list[Student]) -> tuple[Room, ...]:
     if config.section_policy == "mixed":
         if len(students) > sum(seats):
             raise ValueError(
-                f"Not enough available seats: {len(students)} students, {sum(seats)} seats. "
-                "Add a room or enlarge a grid."
+                f"Not enough seats: {len(students)} students, but only {sum(seats)} seats. "
+                "Add a room or unblock seats."
             )
         counts = fill_evenly(seats, len(students))
     else:

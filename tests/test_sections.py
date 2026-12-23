@@ -68,7 +68,7 @@ def test_keep_together_puts_each_section_in_exactly_one_room() -> None:
 @pytest.mark.parametrize("policy", ["separate_rooms", "keep_together"])
 def test_unknown_and_missing_sections_have_clear_errors(policy: str) -> None:
     cfg = replace(config([Room("A", 2, 2, 2, section="unknown")]), section_policy=policy)
-    with pytest.raises(ValueError, match="not in the active roster"):
+    with pytest.raises(ValueError, match="is set to section .*, but no student"):
         assign(cfg, section_students(2))
     with pytest.raises(ValueError, match="Every student needs a section"):
         assign(cfg, [Student("001", "A", "B")])
@@ -76,7 +76,7 @@ def test_unknown_and_missing_sections_have_clear_errors(policy: str) -> None:
 
 def test_impossible_fixed_counts_do_not_silently_mix_or_drop_students() -> None:
     cfg = replace(config([Room("A", 2, 2, 4), Room("B", 2, 2, 4)]), section_policy="separate_rooms")
-    with pytest.raises(ValueError, match="Adjust room counts"):
+    with pytest.raises(ValueError, match="Change the counts, or let the editor fit"):
         assign(cfg, section_students(5, 3))
     cfg = replace(config([Room("A", 2, 3, 4), Room("B", 2, 3, 4)]), section_policy="keep_together")
     with pytest.raises(ValueError, match="Cannot keep sections"):

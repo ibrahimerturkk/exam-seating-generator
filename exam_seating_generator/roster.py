@@ -91,7 +91,8 @@ def parse_csv(content: str, label: str) -> tuple[list[str], list[dict[str, str]]
             headers = [header_key(value) for value in row]
             named = [header for header in headers if header]
             if len(set(named)) != len(named):
-                raise ValueError(f"Duplicate column header in {label}.")
+                repeated = next(header for header in named if named.count(header) > 1)
+                raise ValueError(f"{label} has more than one {repeated} column.")
             full_name = next((v for v in row if simplified(v) in FULL_NAME_HEADERS), None)
             if full_name is not None and "surname" not in headers:
                 raise ValueError(
@@ -121,7 +122,9 @@ def parse_section_list(content: str, label: str) -> tuple[list[Student], list[St
             continue
         words = line.split()
         if len(words) < 4 or not words[0].isdigit():
-            raise ValueError(f"{label}, line {index}: unrecognized roster row.")
+            raise ValueError(
+                f"{label}, line {index}: expected a number, surname, given name, and student ID."
+            )
         # Each row is a number, surname, given name, and ID separated by tabs, but
         # some exports put a wide gap or a single space where a tab should be.
         for separator in (r"\t", r"\t|\s{2,}"):
@@ -153,15 +156,20 @@ def parse_table(content: str, label: str) -> list[Student]:
 
 def check_students(students: list[Student], label: str) -> None:
     if not students:
-        raise ValueError("Roster is empty.")
+        raise ValueError(f"{label} lists no students.")
     seen = set()
     for student in students:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", student.student_id):
-            raise ValueError(f"Invalid student ID: {student.student_id!r}")
+            raise ValueError(
+                f"{label}: student ID {student.student_id!r} may contain only letters, numbers, "
+                "dots, hyphens, and underscores."
+            )
         if student.student_id in seen:
-            raise ValueError(f"Duplicate student ID: {student.student_id}")
+            raise ValueError(f"{label} lists student ID {student.student_id} more than once.")
         if not student.given_name or not student.surname:
-            raise ValueError(f"Missing name for student {student.student_id}.")
+            raise ValueError(
+                f"{label}: student {student.student_id} needs a given name and a surname."
+            )
         seen.add(student.student_id)
         name = student.full_name
         intended = misread(name)

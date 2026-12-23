@@ -89,25 +89,28 @@ def json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def load_settings(content: str, config_format: str) -> Any:
-    """Decode JSON/TOML for exam configs and reusable room libraries."""
+def load_settings(content: str, name: str) -> Any:
+    """Decode the text of a TOML or JSON file: an exam setup or a room library."""
     content = content.lstrip("\ufeff")
-    kind = config_format.lower().lstrip(".")
-    if kind == "toml":
-        return tomllib.loads(content)
-    if kind == "json":
-        return json.loads(content, object_pairs_hook=json_object)
-    raise ValueError("Configuration filename must end in .toml or .json.")
+    kind = Path(name).suffix.lower()
+    try:
+        if kind == ".toml":
+            return tomllib.loads(content)
+        if kind == ".json":
+            return json.loads(content, object_pairs_hook=json_object)
+    except (tomllib.TOMLDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(f"{name} is not valid {kind[1:].upper()}. {error}.") from None
+    raise ValueError(f"Cannot open {name}. Choose a .toml or .json file.")
 
 
-def parse_config(content: str, config_format: str) -> tuple[Config, dict[str, Any]]:
+def parse_config(content: str, name: str) -> tuple[Config, dict[str, Any]]:
     """Read uploaded or on-disk configuration using the same strict validation."""
-    raw = load_settings(content, config_format)
+    raw = load_settings(content, name)
     return config_from_dict(raw), raw
 
 
 def read_config(path: Path) -> tuple[Config, dict[str, Any]]:
-    return parse_config(decode_text(path.read_bytes(), path.name)[0], path.suffix)
+    return parse_config(decode_text(path.read_bytes(), path.name)[0], path.name)
 
 
 def validate_room_settings(item: dict[str, Any], label: str) -> None:
@@ -355,7 +358,7 @@ def config_to_toml(config: dict[str, Any]) -> str:
     def value(item: Any) -> str:
         return json.dumps(item, ensure_ascii=False)
 
-    lines = ["# Created with the exam room planner. Paths are relative to this file."]
+    lines = ["# Created with the exam seating planner. Paths are relative to this file."]
     for key, item in config.items():
         if key not in ("rooms", "room_defaults", "pinned_seats"):
             lines.append(f"{key} = {value(item)}")

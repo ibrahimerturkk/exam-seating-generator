@@ -88,14 +88,14 @@ def test_whitespace_does_not_hide_missing_fields_or_extra_data(delimiter: str) -
 @pytest.mark.parametrize(
     ("content", "message"),
     [
-        ("student_id,given_name,surname\n", "empty"),
+        ("student_id,given_name,surname\n", "lists no students"),
         ("id,given_name,surname\n001,A,B,extra", "number of columns"),
         ("id,given_name,surname\n001,A", "number of columns"),
-        ("id,student_id,given_name,surname\n001,001,A,B", "Duplicate column"),
+        ("id,student_id,given_name,surname\n001,001,A,B", "more than one student_id column"),
         ("id,given_name\n001,A", "needs headers"),
-        ("id,given_name,surname\n../001,A,B", "Invalid student ID"),
-        ("id,given_name,surname\n001,,B", "Missing name"),
-        ("Section: 1\nnot a student", "unrecognized roster row"),
+        ("id,given_name,surname\n../001,A,B", "may contain only letters"),
+        ("id,given_name,surname\n001,,B", "needs a given name and a surname"),
+        ("Section: 1\nnot a student", "expected a number, surname"),
     ],
 )
 def test_malformed_rosters(tmp_path: Path, content: str, message: str) -> None:
@@ -218,7 +218,7 @@ def test_assignment_validation_rejects_invalid_allocations(case: str, message: s
 @pytest.mark.parametrize(
     ("saved", "message"),
     [
-        ("student_id,room\n001,A\n", "need student_id,room,seat"),
+        ("student_id,room\n001,A\n", "no student_id, room, and seat columns"),
         ("student_id,room,seat\nunknown,A,1A\n", "unknown/excluded"),
         ("student_id,room,seat\n00000001,A,1A\n", "cover the roster"),
     ],
