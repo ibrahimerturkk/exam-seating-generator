@@ -1,12 +1,25 @@
 """Configuration compatibility, defaults, and actionable input errors."""
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from exam_seating_generator.config import read_config
+from exam_seating_generator.config import (
+    EXAM_SETTINGS,
+    ROOM_SETTINGS,
+    parse_config,
+    read_config,
+)
+from exam_seating_generator.models import (
+    PAPER_SIZES,
+    POSTED_IDS,
+    SEATING_POLICIES,
+    SECTION_POLICIES,
+    SORT_ORDERS,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,6 +47,18 @@ def test_toml_and_legacy_json_examples_are_equivalent(example: str) -> None:
     toml, _ = read_config(ROOT / f"examples/{example}.toml")
     legacy, _ = read_config(ROOT / f"examples/{example}.json")
     assert toml == legacy
+
+
+def test_the_readme_example_works_and_every_setting_is_explained() -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    example = re.search(r"```toml\n(.*?)```", readme, re.DOTALL)
+    assert example is not None
+    config, _ = parse_config(example[1], "README.toml")
+    assert [room.student_count for room in config.rooms] == [27, 26]
+    assert config.pinned_seats
+    choices = {*SEATING_POLICIES, *SECTION_POLICIES, *PAPER_SIZES, *SORT_ORDERS, *POSTED_IDS}
+    for word in EXAM_SETTINGS | ROOM_SETTINGS | choices:
+        assert re.search(rf"[`\[]{word}[`\]]", readme), word
 
 
 def test_defaults_and_override_precedence(tmp_path: Path) -> None:

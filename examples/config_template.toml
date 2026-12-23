@@ -12,7 +12,7 @@ rows = 7
 columns = 6
 aisles_after = [2, 4]
 student_count = 27
-# seating_policy = "front_first"  # Default; also "spread" or "random".
+# seating_policy = "front_first"  # Default; also "gaps", "spread", or "random".
 # paper_size = "auto"             # Default; also "A4", "A3", or "A2".
 
 [[rooms]]

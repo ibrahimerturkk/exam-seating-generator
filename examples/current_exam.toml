@@ -1,4 +1,4 @@
-# Reprint the approved 81-student allocation.
+# Print the saved seats of 81 made-up students again.
 course = "EEE 212"
 exam_title = "Midterm Exam"
 date = "2026-11-04"
